@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
+: "${PACKING_PASSWORD:?Set a password for this isolated SCO demo before installing}"
 runtime=.packing-runtime
 mkdir -p "$runtime"/{dataset,webgateway/durable}
 gateway=https://raw.githubusercontent.com/intersystems-community/sco-community-setup-example/6e0119435e209739f59cb325ce68c5f5433b1f76/webgateway
@@ -24,10 +25,10 @@ for attempt in {1..40}; do
 done
 if [[ "$ready" != true ]]; then echo "SC namespace did not start"; exit 1; fi
 docker exec "$container" mkdir -p /tmp/packing-desk
-for file in Packing.Install.cls Packing.Receipt.cls Packing.ReceiptCube.cls Packing.API.cls desk.py dashboard.html "$runtime/sample.json"; do
+for file in Packing.Install.cls Packing.Receipt.cls Packing.ReceiptCube.cls Packing.Observation.cls Packing.WeatherCube.cls Packing.API.cls desk.py dashboard.html "$runtime/sample.json"; do
   docker cp "$file" "$container:/tmp/packing-desk/"
 done
-docker exec -i "$container" iris session IRIS -U SC <<'OBJECTSCRIPT' | tee "$runtime/install.log"
+docker exec -i -e PACKING_PASSWORD "$container" iris session IRIS -U SC <<'OBJECTSCRIPT' | tee "$runtime/install.log"
 set sc=$system.OBJ.Load("/tmp/packing-desk/Packing.Install.cls","ck")
 if $system.Status.IsOK(sc) do ##class(Packing.Install).Run()
 halt

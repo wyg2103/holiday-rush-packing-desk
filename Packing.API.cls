@@ -46,12 +46,16 @@ ClassMethod Weather() As %Status
     if '$test { set %response.Status="503 Service Unavailable" write "{""error"":""weather_busy""}" quit $$$OK }
     try {
         set result=..Dispatch("weather",body,"")
+        set data=##class(%DynamicObject).%FromJSON(result)
+        if 'data.%IsDefined("error") {
+            set sc=##class(%DeepSee.Utils).%BuildCube("PackingWeather",0,0)
+            $$$ThrowOnError(sc)
+        }
     } catch err {
         lock -^PackingWeatherWrite
         throw err
     }
     lock -^PackingWeatherWrite
-    set data=##class(%DynamicObject).%FromJSON(result)
     if data.%IsDefined("error") { set %response.Status="400 Bad Request" }
     write result
     quit $$$OK

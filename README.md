@@ -10,14 +10,14 @@ Use Bash on Linux, macOS or WSL with Docker Engine, Docker Compose v2, Python 3.
 git clone https://github.com/wyg2103/holiday-rush-packing-desk.git
 cd holiday-rush-packing-desk
 export PACKING_USER=SuperUser
-read -rsp "SCO Community Edition demo password: " PACKING_PASSWORD
+read -rsp "Choose a new password for this local SCO demo: " PACKING_PASSWORD
 echo
 export PACKING_PASSWORD
 bash install.sh
 python3 -B weather.py --replay
 ```
 
-Use the factory Community Edition demo login documented in the [official setup](https://github.com/isc-chlangle/sc-developer-contest-setup#dev-setup). Enter the password at the prompt. The dedicated Compose project binds the gateway to loopback. The installer compiles the ObjectScript classes, imports the receipt facts and native inventory, builds the cube, registers the web application and creates the KPI definitions. Open [the shift brief](http://127.0.0.1:52773/packing/) and sign in with the same SCO demo account.
+Choose a new demo-only password of at least 12 characters. The installer sets it for SuperUser on the first installation in this project's SCO container. The dedicated Compose project binds the gateway to loopback. The installer compiles the ObjectScript classes, imports the receipt facts and native inventory, builds the receipt and weather cubes, registers the web application and creates the KPI definitions. Open [the shift brief](http://127.0.0.1:52773/packing/) and sign in with SuperUser and your demo password.
 
 ## Run the shift
 

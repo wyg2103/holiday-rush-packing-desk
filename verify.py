@@ -46,6 +46,8 @@ first = ingest(True)
 again = ingest(True)
 assert first["issue"] == again["issue"] and first["issue"]
 native = request("/api/SC/scdata/v1/issues/" + first["issue"])
+peak = request("/api/SC/scbi/v1/kpi/values/PackingHumidityPeak")["values"][0]["value"]
+assert float(peak) >= 83, peak
 assert native["impactedObjectId"] == b["warehouse"]["id"] and native["status"] == "Open", native
 after = request("/packing/brief")
 assert after["weather"]["rh"] == 83 and sum(i["id"] == first["issue"] for i in after["issues"]) == 1

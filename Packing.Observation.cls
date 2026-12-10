@@ -1,0 +1,10 @@
+Class Packing.Observation Extends %Persistent
+{
+Property EventKey As %String;
+Index Event On EventKey [ Unique ];
+Property Site As %String;
+Property SourceName As %String;
+Property Observed As %String;
+Property Humidity As %Numeric(SCALE = 2);
+Property IssueUid As %String;
+}

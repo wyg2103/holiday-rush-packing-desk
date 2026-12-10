@@ -81,6 +81,10 @@ def humidity(payload):
     issue_id = None
     iris.tstart()
     try:
+        existing = rows("SELECT Humidity FROM Packing.Observation WHERE EventKey=?", uid)
+        if existing and float(existing[0][0]) != rh:
+            iris.trollback()
+            return {"error": "conflicting_observation"}
         if rh >= LIMIT:
             issue_id = uid
             if not rows("SELECT uid FROM SC_Data.Issue WHERE uid=?", uid):
@@ -91,10 +95,9 @@ def humidity(payload):
                     "triggerType,status,severity) VALUES (?,?,?,?,?,?,?)",
                     uid, description, "Location", WAREHOUSE, "External", "Open", 3)
         reading = dict(time=stamp.isoformat(timespec="minutes"), rh=rh, source=source, issue=issue_id)
-        state = iris.gref("^PackingDesk")
-        previous = state.get("weather")
-        if not previous or reading["time"] >= json.loads(previous)["time"]:
-            state["weather"] = json.dumps(reading)
+        if not existing:
+            iris.sql.exec("INSERT INTO Packing.Observation (EventKey,Site,SourceName,Observed,Humidity,IssueUid) "
+                          "VALUES (?,?,?,?,?,?)", uid, WAREHOUSE, source, reading["time"], rh, issue_id)
         iris.tcommit()
     except Exception:
         iris.trollback()
@@ -119,8 +122,14 @@ def brief():
     issues = [dict(id=key, status=status, text=description) for key,status,description in rows(
         "SELECT TOP 10 uid,status,description FROM SC_Data.Issue WHERE impactedObjectId=? AND uid LIKE 'PACK-RH-%' "
         "ORDER BY recordCreatedTime DESC,uid DESC", WAREHOUSE)]
+    observations = rows("SELECT TOP 1 Observed, Humidity, SourceName, IssueUid FROM Packing.Observation "
+                        "WHERE Site=? ORDER BY Observed DESC,EventKey DESC", WAREHOUSE)
+    weather = None
+    if observations:
+        t, rh, source, issue = observations[0]
+        weather = dict(time=t, rh=float(rh), source=source, issue=issue)
     return dict(day="2026-12-11", warehouse=json.loads(state["warehouse"]), suppliers=suppliers, holds=holds,
-                items=products, weather=json.loads(state.get("weather") or "null"), issues=issues)
+                items=products, weather=weather, issues=issues)
 
 
 def dispatch(action, value, day):
