@@ -82,6 +82,21 @@ def run():
                 wait_for("return document.querySelector('#lot').textContent.includes('250')")
                 if os.environ.get("PACKING_CI_FIXTURES") == "1":
                     wait_for("return document.querySelector('#weather').textContent.includes('Peak across live observations 76%')")
+            if os.environ.get("PACKING_CI_FIXTURES") == "1":
+                command(base + "/goog/cdp/execute", {"cmd":"Network.setBlockedURLs", "params":{"urls":[]}})
+                command(base + "/url", {"url":BASE + "/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=Packing%20Warehouse.dashboard"})
+                wait_for("""
+                    function visibleText(win) {
+                        let text = win.document.body?.innerText || '';
+                        for (const frame of win.document.querySelectorAll('iframe,frame')) {
+                            if (frame.contentDocument) text += ' ' + visibleText(frame.contentWindow);
+                        }
+                        return text;
+                    }
+                    const text = visibleText(window);
+                    return ['SUP-0001', 'SUP-0006', 'Open-Meteo', 'Demo replay'].every(s => text.includes(s));
+                """, "return document.title")
+                print("Native dashboard viewer rendered supplier rows and both humidity sources.")
             print("Chrome rendered six suppliers, native issue status, and the no-lot and restored pick states.")
         finally:
             if 'base' in locals():

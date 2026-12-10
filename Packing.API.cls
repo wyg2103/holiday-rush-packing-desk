@@ -59,8 +59,17 @@ ClassMethod Weather() As %Status
     set %response.ContentType="application/json"
     set body=%request.Content.Read(8193)
     if ($length(body)>8192)||('%request.Content.AtEnd) { set %response.Status="413 Payload Too Large" write "{""error"":""payload_too_large""}" quit $$$OK }
+    set result=..StoreWeather(body)
+    set data=##class(%DynamicObject).%FromJSON(result)
+    if data.%IsDefined("error") { set %response.Status=$select(data.error="weather_busy":"503 Service Unavailable",1:"400 Bad Request") }
+    write result
+    quit $$$OK
+}
+
+ClassMethod StoreWeather(body As %String(MAXLEN = 8192)) As %String(MAXLEN = 8192)
+{
     lock +^PackingWeatherWrite:5
-    if '$test { set %response.Status="503 Service Unavailable" write "{""error"":""weather_busy""}" quit $$$OK }
+    if '$test { quit "{""error"":""weather_busy""}" }
     try {
         set result=..Dispatch("weather",body,"")
         set data=##class(%DynamicObject).%FromJSON(result)
@@ -74,9 +83,7 @@ ClassMethod Weather() As %Status
         throw err
     }
     lock -^PackingWeatherWrite
-    if data.%IsDefined("error") { set %response.Status="400 Bad Request" }
-    write result
-    quit $$$OK
+    quit result
 }
 
 ClassMethod Dispatch(action As %String, value As %String, day As %String) As %String(MAXLEN = 3641144) [ Language = python ]

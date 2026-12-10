@@ -7,6 +7,16 @@ import urllib.request
 from client import request
 
 
+def fetch_current(warehouse):
+    params = urllib.parse.urlencode(dict(latitude=warehouse["lat"], longitude=warehouse["lon"],
+                                         current="relative_humidity_2m", timezone="GMT"))
+    url = "https://api.open-meteo.com/v1/forecast?" + params
+    with urllib.request.urlopen(url, timeout=20) as response:
+        observation = json.load(response)
+    observation["source"] = "Open-Meteo"
+    return observation
+
+
 def ingest(replay):
     warehouse = request("/packing/warehouse")
     if replay:
@@ -14,12 +24,7 @@ def ingest(replay):
                        "utc_offset_seconds":0, "current_units":{"relative_humidity_2m":"%"},
                        "current":{"time":"2026-12-11T12:00", "relative_humidity_2m":83}}
     else:
-        params = urllib.parse.urlencode(dict(latitude=warehouse["lat"], longitude=warehouse["lon"],
-                                             current="relative_humidity_2m", timezone="GMT"))
-        url = "https://api.open-meteo.com/v1/forecast?" + params
-        with urllib.request.urlopen(url, timeout=20) as response:
-            observation = json.load(response)
-        observation["source"] = "Open-Meteo"
+        observation = fetch_current(warehouse)
     saved = request("/packing/weather", observation)
     current = observation["current"]
     time = current["time"]
