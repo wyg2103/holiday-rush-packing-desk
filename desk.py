@@ -36,8 +36,6 @@ def seed():
         settings["warehouse"] = json.dumps(sample["warehouse"])
         settings["commitments"] = json.dumps(sample["commitments"])
         settings["items"] = json.dumps({r["product"]: r["name"] for r in sample["lots"]})
-        # Earlier installs could store an Embedded Python object reference for a reading without an issue.
-        iris.sql.exec("UPDATE Packing.Observation SET IssueUid=NULL WHERE Humidity<? AND IssueUid IS NOT NULL", LIMIT)
         iris.tcommit()
     except Exception:
         iris.trollback()
@@ -128,10 +126,13 @@ def humidity(payload):
                     raise RuntimeError(iris.cls("%SYSTEM.Status").GetErrorText(status))
         reading = dict(time=stamp.isoformat(timespec="minutes"), rh=rh, source=source, issue=issue_id)
         if not existing:
-            # Emit SQL NULL inside IRIS instead of binding Python None to a string column.
-            iris.sql.exec("INSERT INTO Packing.Observation (EventKey,Site,SourceName,Observed,Humidity,IssueUid) "
-                          "VALUES (?,?,?,?,?,CASE WHEN ?=1 THEN ? ELSE NULL END)",
-                          uid, WAREHOUSE, source, reading["time"], rh, int(issue_id is not None), uid)
+            values = (uid, WAREHOUSE, source, reading["time"], rh)
+            if issue_id:
+                iris.sql.exec("INSERT INTO Packing.Observation (EventKey,Site,SourceName,Observed,Humidity,IssueUid) "
+                              "VALUES (?,?,?,?,?,?)", *values, issue_id)
+            else:
+                iris.sql.exec("INSERT INTO Packing.Observation (EventKey,Site,SourceName,Observed,Humidity) "
+                              "VALUES (?,?,?,?,?)", *values)
         iris.tcommit()
     except Exception:
         iris.trollback()
@@ -164,7 +165,8 @@ def brief():
                             "WHERE Site=? AND SourceName=? ORDER BY Observed DESC", WAREHOUSE, source)
         if observations:
             t, rh, issue = observations[0]
-            return dict(time=t, rh=float(rh), source=source, issue=issue or None)
+            # Older installs stored a Python object reference for some readings below the alert threshold.
+            return dict(time=t, rh=float(rh), source=source, issue=(issue or None) if float(rh) >= LIMIT else None)
 
     live = latest("Open-Meteo")
     replay = latest("Demo replay")
