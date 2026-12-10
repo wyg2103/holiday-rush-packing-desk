@@ -36,6 +36,8 @@ def seed():
         settings["warehouse"] = json.dumps(sample["warehouse"])
         settings["commitments"] = json.dumps(sample["commitments"])
         settings["items"] = json.dumps({r["product"]: r["name"] for r in sample["lots"]})
+        # Earlier installs could store an Embedded Python object reference for a reading without an issue.
+        iris.sql.exec("UPDATE Packing.Observation SET IssueUid=NULL WHERE Humidity<? AND IssueUid IS NOT NULL", LIMIT)
         iris.tcommit()
     except Exception:
         iris.trollback()
@@ -126,8 +128,10 @@ def humidity(payload):
                     raise RuntimeError(iris.cls("%SYSTEM.Status").GetErrorText(status))
         reading = dict(time=stamp.isoformat(timespec="minutes"), rh=rh, source=source, issue=issue_id)
         if not existing:
+            # Emit SQL NULL inside IRIS instead of binding Python None to a string column.
             iris.sql.exec("INSERT INTO Packing.Observation (EventKey,Site,SourceName,Observed,Humidity,IssueUid) "
-                          "VALUES (?,?,?,?,?,?)", uid, WAREHOUSE, source, reading["time"], rh, issue_id)
+                          "VALUES (?,?,?,?,?,CASE WHEN ?=1 THEN ? ELSE NULL END)",
+                          uid, WAREHOUSE, source, reading["time"], rh, int(issue_id is not None), uid)
         iris.tcommit()
     except Exception:
         iris.trollback()
