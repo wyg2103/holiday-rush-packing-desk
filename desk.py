@@ -33,6 +33,7 @@ def seed():
                 lot["uom"], lot["expiry"])
         settings = iris.gref("^PackingDesk")
         settings["warehouse"] = json.dumps(sample["warehouse"])
+        settings["commitments"] = json.dumps(sample["commitments"])
         settings["items"] = json.dumps({r["product"]: r["name"] for r in sample["lots"]})
         iris.tcommit()
     except Exception:
@@ -115,12 +116,15 @@ def humidity(payload):
 def brief():
     state = iris.gref("^PackingDesk")
     products = json.loads(state["items"])
+    commitments = json.loads(state["commitments"])
     suppliers = [dict(code=code, name=name, due=int(total), onTime=int(ok), pct=round(float(pct), 1),
                       split=int(split), missing=float(missing))
                  for code, name, total, ok, pct, split, missing in rows(
                      "SELECT Supplier,SupplierName,COUNT(*),SUM(CASE WHEN Score=100 THEN 1 ELSE 0 END),"
                      "AVG(Score),SUM(CASE WHEN ReceiptCount>1 THEN 1 ELSE 0 END),SUM(MissingUnits) "
                      "FROM Packing.Receipt GROUP BY Supplier,SupplierName ORDER BY AVG(Score),Supplier")]
+    for supplier in suppliers:
+        supplier["commitments"] = commitments.get(supplier["code"], {"due": 0, "onTime": 0})
     cutoff = "2027-01-02 00:00:00"
     holds = [dict(item=item, name=products.get(item,item), lots=int(n), units=float(units))
              for item,n,units in rows("SELECT productId,COUNT(*),SUM(quantity-COALESCE(quantityReserved,0)) "

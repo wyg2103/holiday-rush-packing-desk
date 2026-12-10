@@ -17,7 +17,7 @@ jobs:
           export PACKING_PASSWORD="$(openssl rand -hex 24)"
           echo "::add-mask::$PACKING_PASSWORD"
           set -o pipefail
-          if ! (bash install.sh && python3 -B verify.py && python3 -B verify-browser.py) 2>&1 | tee "$RUNNER_TEMP/packing-test.log"; then
+          if ! (bash install.sh && python3 -B verify.py && python3 -B verify-browser.py && python3 -B weather.py) 2>&1 | tee "$RUNNER_TEMP/packing-test.log"; then
             grep -E 'INSTALL ERROR|ERROR #|HTTP Error|SCO request failed|AssertionError|JSONDecodeError|RuntimeError|TypeError|KeyError|AttributeError' "$RUNNER_TEMP/packing-test.log" | tail -8 | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           fi

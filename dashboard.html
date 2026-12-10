@@ -7,8 +7,8 @@
 </style></head><body><header><strong>CrunchCo / Packing Desk</strong><small>Harrisburg distribution center</small></header>
 <main><h1>Warehouse shift brief</h1><p id="status" role="status">Loading the warehouse snapshot…</p>
 <div class="grid" id="panels" hidden>
-<section><h2>Call suppliers</h2><p id="call"></p><table><thead><tr><th>Supplier</th><th>On time / due</th><th>Rate</th><th>Split POs</th></tr></thead><tbody id="suppliers"></tbody></table>
-<small>Each due PO counts once. Every line must arrive in full by its requested delivery date.</small></section>
+<section><h2>Call suppliers</h2><p id="call"></p><table><thead><tr><th>Supplier</th><th>Full POs / due</th><th>PO rate</th><th>Split POs</th><th>Shipments on promise / due</th></tr></thead><tbody id="suppliers"></tbody></table>
+<small>A full PO has every line by the buyer's requested day. Each shipment has its own supplier commitment, counted once across all its lines.</small></section>
 <section><h2>Release a lot</h2><p>Pick the first expiry that leaves the store more than three weeks of shelf life.</p>
 <form id="pick"><div><label for="item">Packing item</label><select id="item"></select></div><div><label for="day">Ship date</label><input id="day" type="date" value="2026-12-11" required></div><button>Find lot</button></form>
 <output id="lot" aria-live="polite">Choose a packing item.</output></section>
@@ -82,7 +82,9 @@ async function showSuppliers(suppliers) {
     meter.value = s.rate;
     meter.setAttribute('aria-label', s.name + ' on-time delivery rate');
     rate.append(meter);
-    tableRow('suppliers', [s.name, s.onTime + ' / ' + s.due, rate, s.split]);
+    const promises = s.commitments;
+    tableRow('suppliers', [s.name, s.onTime + ' / ' + s.due, rate, s.split,
+      promises.onTime + ' / ' + promises.due]);
   }
 }
 

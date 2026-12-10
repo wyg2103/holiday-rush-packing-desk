@@ -35,14 +35,16 @@ curl --user "$PACKING_USER" 'http://127.0.0.1:52773/packing/lots/PART006?shipDat
 
 The CLI requests the password interactively for the curl example. The automated check uses the exported environment variables. The public [end-to-end runs](https://github.com/wyg2103/holiday-rush-packing-desk/actions/workflows/packing-desk.yml) repeat the clean installation and test the real gateway, native Business KPI values, date boundary, duplicate observation and native issue readback. With Chrome and a matching ChromeDriver on your PATH, run `python3 -B verify-browser.py` after `verify.py` to exercise the dashboard controls.
 
-| Supplier | On time | Due POs | Due POs with split receipts |
-|---|---:|---:|---:|
-| SUP-0001 | 219 | 237 | 67 |
-| SUP-0002 | 128 | 221 | 72 |
-| SUP-0003 | 178 | 209 | 71 |
-| SUP-0004 | 173 | 195 | 69 |
-| SUP-0005 | 111 | 199 | 67 |
-| SUP-0006 | 197 | 206 | 64 |
+| Supplier | On time | Due POs | Due POs with split receipts | Shipments on promise / due |
+|---|---:|---:|---:|---:|
+| SUP-0001 | 219 | 237 | 67 | 169 / 307 |
+| SUP-0002 | 128 | 221 | 72 | 165 / 297 |
+| SUP-0003 | 178 | 209 | 71 | 185 / 285 |
+| SUP-0004 | 173 | 195 | 69 | 160 / 265 |
+| SUP-0005 | 111 | 199 | 67 | 153 / 270 |
+| SUP-0006 | 197 | 206 | 64 | 162 / 270 |
+
+The last column uses the supplier's shipment-level commitment. Join shipment lines to purchase orders, then count distinct shipment IDs with a committed delivery day on or before the snapshot. A shipment meets its promise when its actual delivery date is on or before that commitment. Missing actual receipts count as missed once due. No commitment means the shipment is outside this denominator.
 
 `GET /packing/brief` serves the dashboard data. `GET /packing/lots/{item}?shipDate=YYYY-MM-DD` returns 200 with a pick, 404 when none qualifies, or 400 for an invalid date. The default ship date is the sample snapshot. `POST /packing/weather` accepts the Open-Meteo UTC current-reading schema illustrated by the replay in `weather.py`. The issue UID contains the source mode and UTC minute. The source reports the outdoor model grid cell near the warehouse, not an indoor sensor.
 

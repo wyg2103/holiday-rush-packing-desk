@@ -26,6 +26,7 @@ def purchase_facts(folder):
     received = defaultdict(Decimal)
     timely = defaultdict(Decimal)
     receipts = defaultdict(set)
+    linked_shipments = set()
     for movement in read_rows(folder, "supplyShipmentLines"):
         shipment = shipments[movement["ShipmentId"]]
         order = orders[movement["OrderId"]]
@@ -35,6 +36,7 @@ def purchase_facts(folder):
             order["ID"], movement["ProductId"], movement["UoM"], shipment["SupplierId"]
         ):
             raise ValueError(f"Receipt linkage mismatch at {movement['ID']}")
+        linked_shipments.add(shipment["ID"])
         actual = shipment["DeliveryDate"][:10]
         if not actual or date.fromisoformat(actual) > SNAPSHOT:
             continue
@@ -56,7 +58,18 @@ def purchase_facts(folder):
         facts.append(dict(orderId=key, supplier=order["SupplierId"], name=suppliers[order["SupplierId"]],
                           due=str(due), onTime=int(on_time), score=100 * int(on_time),
                           missing=float(outstanding), receipts=len(receipts[key])))
-    return facts
+    # A shipment can contain several PO lines. Count its commitment once.
+    commitments = defaultdict(lambda: {"due": 0, "onTime": 0})
+    for key in linked_shipments:
+        shipment = shipments[key]
+        promised = shipment["CommittedDeliveryDate"][:10]
+        if not promised or date.fromisoformat(promised) > SNAPSHOT:
+            continue
+        actual = shipment["DeliveryDate"][:10]
+        totals = commitments[shipment["SupplierId"]]
+        totals["due"] += 1
+        totals["onTime"] += int(bool(actual) and actual <= promised)
+    return facts, commitments
 
 
 def prepare(folder):
@@ -66,7 +79,8 @@ def prepare(folder):
                  expiry=r["ExpirationDate"]) for r in read_rows(folder, "productInventory")]
     warehouse, = [r for r in read_rows(folder, "locations") if r["ID"] == "LOC-WARE-001"]
     lat, lon = map(float, warehouse["Coordinates"].split(","))
-    return dict(snapshot=str(SNAPSHOT), orders=purchase_facts(folder), lots=lots,
+    facts, commitments = purchase_facts(folder)
+    return dict(snapshot=str(SNAPSHOT), orders=facts, commitments=commitments, lots=lots,
                 warehouse=dict(id=warehouse["ID"], name=warehouse["Name"], lat=lat, lon=lon))
 
 

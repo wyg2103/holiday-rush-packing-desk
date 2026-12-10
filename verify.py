@@ -19,8 +19,10 @@ def expect_error(path, status, error, payload=None):
 
 b = request("/packing/brief")
 expected = [(237,219,67),(221,128,72),(209,178,71),(195,173,69),(199,111,67),(206,197,64)]
-for supplier, counts in zip(sorted(b["suppliers"], key=lambda s:s["code"]), expected, strict=True):
+promise_counts = [(169,307),(165,297),(185,285),(160,265),(153,270),(162,270)]
+for supplier, counts, promises in zip(sorted(b["suppliers"], key=lambda s:s["code"]), expected, promise_counts, strict=True):
     assert (supplier["due"],supplier["onTime"],supplier["split"]) == counts, supplier
+    assert (supplier["commitments"]["onTime"], supplier["commitments"]["due"]) == promises
     kpi = "PackingOTD" + supplier["code"].replace("-", "")
     value = request("/api/SC/scbi/v1/kpi/values/" + kpi)["values"][0]["value"]
     assert abs(float(value) - 100*counts[1]/counts[0]) < 0.11, (kpi, value, counts)
