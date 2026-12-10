@@ -12,6 +12,8 @@ ClassMethod Run()
         // Backfill observations already present in an installation from an earlier release.
         set sc=##class(Packing.Observation).%BuildIndices($listbuild("LatestReading"),1,1)
         $$$ThrowOnError(sc)
+        set sc=..BuildRecentIssueIndex()
+        $$$ThrowOnError(sc)
         do ##class(Packing.API).Seed()
         set sc=##class(%DeepSee.Utils).%BuildCube("PackingReceipts")
         $$$ThrowOnError(sc)
@@ -42,6 +44,40 @@ ClassMethod Run()
     } catch err {
         write !,"INSTALL ERROR: ",err.DisplayString(),!
     }
+}
+
+/// SC.Data is SCO's customization layer. Add one index without replacing the site's class definition.
+ClassMethod BuildRecentIssueIndex() As %Status
+{
+    set class="SC.Data.Issue",name="PackingDeskRecent",fields="impactedObjectId,recordCreatedTime,uid"
+    set key=class_"||"_name
+    try {
+        set owner=##class(%Dictionary.ClassDefinition).%OpenId(class,4,.sc)
+        $$$ThrowOnError(sc)
+        set definition=##class(%Dictionary.IndexDefinition).%OpenId(key)
+        if '$isobject(definition) {
+            if ##class(%Dictionary.CompiledIndex).%ExistsId(key) {
+                throw ##class(%Exception.General).%New("PackingDeskRecent collides with an inherited index")
+            }
+            set definition=##class(%Dictionary.IndexDefinition).%New()
+            set definition.Name=name,definition.Properties=fields
+            do owner.Indices.Insert(definition)
+            set sc=owner.%Save()
+            $$$ThrowOnError(sc)
+        } elseif $translate(definition.Properties," ")'=fields {
+            throw ##class(%Exception.General).%New("Existing PackingDeskRecent index has different columns")
+        }
+        set owner="",definition=""
+        if '##class(%Dictionary.CompiledIndex).%ExistsId(key) {
+            set sc=$system.OBJ.Compile(class,"ck")
+            $$$ThrowOnError(sc)
+        }
+        // A prior install may have compiled the definition without finishing the backfill.
+        set sc=##class(SC.Data.Issue).%BuildIndices($listbuild(name),1,1)
+    } catch err {
+        set sc=err.AsStatus()
+    }
+    quit sc
 }
 
 ClassMethod StartWeather() As %Status

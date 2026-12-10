@@ -1,6 +1,7 @@
 """Exercise the installed BI library and observe a production-initiated weather delivery."""
 import argparse
 import json
+import os
 import subprocess
 import time
 from urllib.parse import quote
@@ -18,6 +19,34 @@ def require_status(expression):
     lines = session('set sc=' + expression + '\nwrite !,$select(sc=1:"NATIVE_OK",1:$system.Status.GetErrorText(sc)),!')
     if "NATIVE_OK" not in lines:
         raise AssertionError(lines[-12:])
+
+
+def check_recent_alerts():
+    if os.environ.get("PACKING_CI_FIXTURES") != "1":
+        raise RuntimeError("Recent alert migration check requires the disposable fixture database")
+    before = request("/packing/brief")["issues"]
+    assert len(before) == 10
+    # Rebuild on populated data, as on an upgrade; preserve the ordered rows and all visible fields.
+    require_status("##class(Packing.Install).BuildRecentIssueIndex()")
+    assert request("/packing/brief")["issues"] == before
+    fixture_ids = {f"PACK-RH-LIVE-2026120809{i:02}" for i in range(10)}
+    alert = next(row for row in before if row["id"] in fixture_ids and row["status"].lower() == "open")
+    # Only the disposable fixture is touched. Read through the application in the same
+    # transaction, then roll it back before checking the public endpoint again.
+    commands = (
+        'tstart\n'
+        'set r=##class(%SQL.Statement).%ExecDirect(,"UPDATE SC_Data.Issue SET status=? WHERE uid=?",'
+        f'"closed","{alert["id"]}")\n'
+        'if (r.%SQLCODE=0)&&(r.%ROWCOUNT=1) { set b=##class(%DynamicObject).%FromJSON('
+        '##class(Packing.API).Dispatch("brief","","")) write !,"ALERT_TEST|",b.issues.%ToJSON(),! }\n'
+        'trollback'
+    )
+    snapshots = [json.loads(line.partition("|")[2]) for line in session(commands)
+                 if line.startswith("ALERT_TEST|")]
+    expected = [dict(row, status="closed") if row["id"] == alert["id"] else row for row in before]
+    assert snapshots == [expected], "Updated native status or top-ten ordering differs"
+    assert request("/packing/brief")["issues"] == before
+    print("Recent alert index rebuilt on existing issues; ordered native details and status updates verified.")
 
 
 def check_dashboard():
@@ -94,5 +123,6 @@ if __name__ == "__main__":
     if parser.parse_args().check == "profile":
         check_profile()
     else:
+        check_recent_alerts()
         check_dashboard()
         check_collector()

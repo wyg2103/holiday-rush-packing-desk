@@ -34,6 +34,8 @@ The weather collector checks the saved time, source, humidity and issue referenc
 
 Open **Analytics → User Portal → Packing Warehouse** in SC. The importable dashboard pairs each supplier's full-receipt rate with its order count and separates live and replay humidity peaks. Use **Open picks, holds and current alerts** to inspect the latest reading, issue status and eligible lot. To restore the packaged dashboard and both pivots from the SC terminal, run `do $system.Status.DisplayError(##class(Packing.Dashboard).%Process(1,1))` after installation. This replaces the three named BI library items with their packaged definitions.
 
+During installation, Packing Desk adds the `PackingDeskRecent` index to the SCO customization class `SC.Data.Issue` and builds it for existing issues. This takes a table lock during the build. The desk reads current issue details directly from SCO, ordered by creation time and then UID, both descending.
+
 The supplier table keeps each supplier's receipt counts visible if a native KPI request fails. Missing rates are marked as unavailable and suspend the call recommendation. The issues panel shows the ten most recent warehouse alerts. The verification script checks the replay's UID directly in the Compose database and checks its status through the native API, including when that alert has left the panel.
 
 ```bash
@@ -41,7 +43,7 @@ python3 -B verify.py
 curl --user "$PACKING_USER" 'http://127.0.0.1:52773/packing/lots/PART006?shipDate=2026-12-11'
 ```
 
-The CLI requests the password interactively for the curl example. The automated check uses the exported environment variables. The verification-branch workflow defers automatic collection until the deterministic weather and browser checks finish. It executes both imported pivots, starts the production collector, checks its live receipt, then pauses that host in the disposable database. It measures the brief's SQL sections before and after the same eight-minute read/write load and compares weather lookups with and without the new index on identical rows.
+The CLI requests the password interactively for the curl example. The automated check uses the exported environment variables. The verification-branch workflow defers automatic collection until the deterministic weather and browser checks finish. It executes both imported pivots, starts the production collector, checks its live receipt, then pauses that host in the disposable database. It measures the brief's SQL sections before and after the same eight-minute read/write load. On the same rows it compares the latest weather and the ten most recent alerts with their respective indexes enabled or ignored.
 
 The public [end-to-end runs](https://github.com/wyg2103/holiday-rush-packing-desk/actions/workflows/packing-desk.yml) repeat the clean installation and test the real gateway, native Business KPI values, date boundary, duplicate observation and native issue readback. With Chrome and a matching ChromeDriver on your PATH, run `python3 -B verify-browser.py` after `verify.py` to exercise the dashboard controls.
 

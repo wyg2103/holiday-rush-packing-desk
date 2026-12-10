@@ -27,6 +27,8 @@ def profile():
         variants = {"normal": sql}
         if table == "Packing.Observation":
             variants["without_new_index"] = sql.replace(" FROM ", " FROM %IGNOREINDEX Packing.Observation.LatestReading ")
+        if table == "SC_Data.Issue":
+            variants["without_issue_index"] = sql.replace(" FROM ", " FROM %IGNOREINDEX SC_Data.Issue.PackingDeskRecent ")
         expected = execute(sql, *args)
         samples = {name: [] for name in variants}
         for repeat in range(10):
@@ -44,4 +46,7 @@ def profile():
             plan = execute("EXPLAIN " + literal)[0][0]
             print("BRIEF_QUERY", json.dumps(dict(section=label, variant=name, rows=len(expected),
                                                 median_ms=round(median(samples[name]), 3), plan=str(plan))))
+            if table == "SC_Data.Issue" and name == "normal" and sizes[table] >= 1000:
+                # Require the large-table plan to read the ordered index directly.
+                assert "packingdeskrecent" in str(plan).lower() and "temp-file" not in str(plan).lower(), plan
     return "BRIEF_PROFILE_OK"
