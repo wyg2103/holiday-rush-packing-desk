@@ -14,10 +14,11 @@ XData UrlMap
 
 ClassMethod Home() As %Status
 {
-    set %response.ContentType="text/html; charset=utf-8"
+    set %response.ContentType="text/html",%response.CharSet="utf-8"
     set stream=##class(%Stream.FileCharacter).%New()
     set sc=stream.LinkToFile("/tmp/packing-desk/dashboard.html")
     quit:$$$ISERR(sc) sc
+    set stream.TranslateTable="UTF8"
     do stream.OutputToDevice()
     quit $$$OK
 }

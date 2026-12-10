@@ -41,12 +41,13 @@ def run():
             base = "/session/" + session
             def script(js):
                 return command(base + "/execute/sync", {"script":js, "args":[]})
-            def wait_for(js):
+            def wait_for(js, inspect=None):
                 for _ in range(100):
                     if script(js):
                         return
                     time.sleep(.15)
-                raise AssertionError("Dashboard state was not reached: " + js)
+                observed = json.dumps(script(inspect), ensure_ascii=True) if inspect else ""
+                raise AssertionError("Dashboard state was not reached: " + js + " " + observed)
             auth = base64.b64encode(("SuperUser:"+os.environ["PACKING_PASSWORD"]).encode()).decode()
             command(base + "/goog/cdp/execute", {"cmd":"Network.enable","params":{}})
             command(base + "/goog/cdp/execute", {"cmd":"Network.setExtraHTTPHeaders",
@@ -60,7 +61,8 @@ def run():
                      "d.textContent.includes('372c1c4a-8e8c-4073-8847-c591e4355023') && d.textContent.includes('780 Each')")
             if os.environ.get("PACKING_CI_FIXTURES") == "1":
                 wait_for("return document.querySelectorAll('#issues .issue').length === 10 && document.querySelector('#issues').textContent.includes('PACK-RH-LIVE-20261208')")
-                wait_for("return document.querySelector('#weather').textContent.includes('65% outdoor RH · Open-Meteo') && document.querySelector('#weather').textContent.includes('Peak across live observations 76%') && document.querySelector('#replay').textContent.includes('83%')")
+                wait_for("return document.querySelector('#weather').textContent.includes('65% outdoor RH · Open-Meteo') && document.querySelector('#weather').textContent.includes('Peak across live observations 76%') && document.querySelector('#replay').textContent.includes('83%')",
+                         "return ['weather','replay','status'].map(id => document.getElementById(id).textContent)")
             script("const d=document.querySelector('#day');d.value='2026-12-10';d.dispatchEvent(new Event('change'))")
             wait_for("return document.querySelector('#day').validity.rangeUnderflow && document.querySelector('#lot').textContent.includes('on or after 2026-12-11')")
             script("const d=document.querySelector('#day');d.value='2026-12-20';d.dispatchEvent(new Event('change'))")

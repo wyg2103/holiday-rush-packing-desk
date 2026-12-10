@@ -163,6 +163,7 @@ auth = base64.b64encode((os.environ.get("PACKING_USER","SuperUser")+":"+os.envir
 with urllib.request.urlopen(urllib.request.Request(BASE+"/packing/",headers={"Authorization":"Basic "+auth})) as res:
     html = res.read().decode()
 assert all(s in html for s in ("Call suppliers","Release a lot","Hold short-dated stock","Inspect humidity exposure"))
+assert "outdoor RH · " in html, "The gateway did not preserve the dashboard's UTF-8 weather label"
 assert sum(h["lots"] for h in after["holds"]) == 62
 assert sum(h["units"] for h in after["holds"]) == 69660
 assert len(after["items"])
