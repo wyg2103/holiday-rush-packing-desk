@@ -1,0 +1,77 @@
+Class Packing.API Extends %CSP.REST
+{
+XData UrlMap
+{
+<Routes>
+  <Route Url="/" Method="GET" Call="Home"/>
+  <Route Url="/brief" Method="GET" Call="Brief"/>
+  <Route Url="/lots/:item" Method="GET" Call="Lot"/>
+  <Route Url="/weather" Method="POST" Call="Weather"/>
+</Routes>
+}
+
+ClassMethod Home() As %Status
+{
+    set %response.ContentType="text/html; charset=utf-8"
+    set stream=##class(%Stream.FileCharacter).%New()
+    set sc=stream.LinkToFile("/tmp/packing-desk/dashboard.html")
+    quit:$$$ISERR(sc) sc
+    do stream.OutputToDevice()
+    quit $$$OK
+}
+
+ClassMethod Brief() As %Status
+{
+    set %response.ContentType="application/json"
+    write ..Dispatch("brief","","")
+    quit $$$OK
+}
+
+ClassMethod Lot(item As %String) As %Status
+{
+    set %response.ContentType="application/json"
+    set result=..Dispatch("lot",item,$get(%request.Data("shipDate",1),"2026-12-11"))
+    set data=##class(%DynamicObject).%FromJSON(result)
+    if data.%IsDefined("error") { set %response.Status=$select(data.error="no_eligible_lot":"404 Not Found",1:"400 Bad Request") }
+    write result
+    quit $$$OK
+}
+
+ClassMethod Weather() As %Status
+{
+    set %response.ContentType="application/json"
+    set body=%request.Content.Read(8193)
+    if ($length(body)>8192)||('%request.Content.AtEnd) { set %response.Status="413 Payload Too Large" write "{""error"":""payload_too_large""}" quit $$$OK }
+    lock +^PackingWeatherWrite:5
+    if '$test { set %response.Status="503 Service Unavailable" write "{""error"":""weather_busy""}" quit $$$OK }
+    try {
+        set result=..Dispatch("weather",body,"")
+    } catch err {
+        lock -^PackingWeatherWrite
+        throw err
+    }
+    lock -^PackingWeatherWrite
+    set data=##class(%DynamicObject).%FromJSON(result)
+    if data.%IsDefined("error") { set %response.Status="400 Bad Request" }
+    write result
+    quit $$$OK
+}
+
+ClassMethod Dispatch(action As %String, value As %String, day As %String) As %String(MAXLEN = 3641144) [ Language = python ]
+{
+    import sys
+    if "/tmp/packing-desk" not in sys.path:
+        sys.path.insert(0, "/tmp/packing-desk")
+    import desk
+    return desk.dispatch(action, value, day)
+}
+
+ClassMethod Seed() [ Language = python ]
+{
+    import sys
+    if "/tmp/packing-desk" not in sys.path:
+        sys.path.insert(0, "/tmp/packing-desk")
+    import desk
+    desk.seed()
+}
+}

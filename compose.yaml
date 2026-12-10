@@ -1,0 +1,17 @@
+name: holiday-rush-packing-desk
+services:
+  sco:
+    image: containers.intersystems.com/intersystems/supplychainorchestrator-community:2026.1-1.7.3@sha256:b3f81d4a530251b9ed937125599b5f9c1fbde8f9b965b1a9f2098ec1febf6197
+    hostname: sco
+  gateway:
+    image: containers.intersystems.com/intersystems/webgateway:2026.1
+    init: true
+    depends_on: [sco]
+    ports:
+      - "127.0.0.1:52773:80"
+    environment:
+      ISC_DATA_DIRECTORY: /webgateway-shared/durable
+      ISC_CSP_CONF_FILE: /webgateway-shared/CSP.conf
+      ISC_CSP_INI_FILE: /webgateway-shared/CSP.ini
+    volumes:
+      - ./.packing-runtime/webgateway:/webgateway-shared

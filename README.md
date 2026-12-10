@@ -1,0 +1,63 @@
+# Holiday Rush Packing Desk
+
+**TL;DR** — Open one shift brief to decide which supplier to call, which lot to release and which stock to inspect. Packing Desk runs in the SC namespace of InterSystems Supply Chain Orchestrator Community Edition. It uses the official CrunchCo snapshot, a native Analytics cube and six SCO Business KPIs, an IRIS REST dispatch class, and native SCO issues.
+
+## Start from a clean clone
+
+Use Bash on Linux, macOS or WSL with Docker Engine, Docker Compose v2, Python 3.10+, curl and Git. The installer downloads the contest data and official gateway configuration at fixed revisions. Allow outbound HTTPS for these downloads and the two InterSystems container images. Port 52773 must be free on the local machine.
+
+```bash
+git clone https://github.com/wyg2103/holiday-rush-packing-desk.git
+cd holiday-rush-packing-desk
+export PACKING_USER=SuperUser
+read -rsp "SCO Community Edition demo password: " PACKING_PASSWORD
+echo
+export PACKING_PASSWORD
+bash install.sh
+python3 -B weather.py --replay
+```
+
+Use the factory Community Edition demo login documented in the [official setup](https://github.com/isc-chlangle/sc-developer-contest-setup#dev-setup). Enter the password at the prompt. The dedicated Compose project binds the gateway to loopback. The installer compiles the ObjectScript classes, imports the receipt facts and native inventory, builds the cube, registers the web application and creates the KPI definitions. Open [the shift brief](http://127.0.0.1:52773/packing/) and sign in with the same SCO demo account.
+
+## Run the shift
+
+1. **Call suppliers.** Read the lowest full-receipt rate and its sample size. The metric counts each PO whose requested delivery date is on or before the December 11 snapshot. For every order line, add actual quantities delivered by its deadline across every linked shipment. A PO earns 100 only if every line is complete, otherwise 0. The cube averages these scores per supplier. A future-due PO contributes no observation. Undelivered or late quantities cannot rescue the deadline score. The split count reports POs with multiple distinct received shipments as of the snapshot.
+2. **Release a lot.** Select Shortbread Tin (`PART006`) and December 11. The pick should show lot `ff7cdb7c-2da2-42eb-978b-c5a4f0ccee74`, 250 available, expiring January 10. Change the ship date to December 19, then December 20. The lot qualifies with 22 days left and drops out at 21. The API subtracts reserved quantity, limits stock to CrunchCo's warehouse, and breaks equal expiry timestamps by inventory UID. Selection is a read-only packing recommendation. It does not reserve stock.
+3. **Hold stock.** The hold list groups expired and short-dated available units by item for the snapshot ship date. Inspect the largest groups before assigning a picker.
+4. **Check humidity.** The replay posts an explicitly labeled 83% outdoor observation at the distribution center. At 75% RH or higher the integration opens an issue against `LOC-WARE-001` in native SCO Issue Management. Repeat the same observation to check idempotency. Refresh the brief to see its status. A low reading does not close a warehouse investigation. To fetch a current observation for the warehouse coordinates run `python3 -B weather.py`. This uses the [Open-Meteo forecast API](https://open-meteo.com/en/docs) without an API key. The live observation timestamp is separate from the frozen inventory and receipt dates. A failed weather request reports an error. Use the replay explicitly for an offline weather demonstration.
+
+## Verify results
+
+```bash
+python3 -B verify.py
+curl --user "$PACKING_USER" 'http://127.0.0.1:52773/packing/lots/PART006?shipDate=2026-12-11'
+```
+
+The CLI requests the password interactively for the curl example. The automated check uses the exported environment variables. The public [end-to-end runs](https://github.com/wyg2103/holiday-rush-packing-desk/actions/workflows/packing-desk.yml) repeat the clean installation and test the real gateway, native Business KPI values, date boundary, duplicate observation and native issue readback.
+
+| Supplier | On time | Due POs | Due POs with split receipts |
+|---|---:|---:|---:|
+| SUP-0001 | 219 | 237 | 67 |
+| SUP-0002 | 128 | 221 | 72 |
+| SUP-0003 | 178 | 209 | 71 |
+| SUP-0004 | 173 | 195 | 69 |
+| SUP-0005 | 111 | 199 | 67 |
+| SUP-0006 | 197 | 206 | 64 |
+
+`GET /packing/brief` serves the dashboard data. `GET /packing/lots/{item}?shipDate=YYYY-MM-DD` returns 200 with a pick, 404 when none qualifies, or 400 for an invalid date. The default ship date is the sample snapshot. `POST /packing/weather` accepts the Open-Meteo UTC current-reading schema illustrated by the replay in `weather.py`. The issue UID contains the source mode and UTC minute. The source reports the outdoor model grid cell near the warehouse, not an indoor sensor.
+
+The supplier cube is `PackingReceipts`. Native KPI names run from `PackingOTDSUP0001` through `PackingOTDSUP0006`. Query a value via `GET /api/SC/scbi/v1/kpi/values/PackingOTDSUP0005`. Read the demo issue via `GET /api/SC/scdata/v1/issues/PACK-RH-DEMO-202612111200`.
+
+To stop while retaining demo state, run `docker compose stop`; resume with `docker compose start`. The app and sample data reside in the SCO container. Removing it discards this demo database. Downloaded vendor configuration and input files are kept locally under `.packing-runtime/`, excluded from Git.
+
+## Source and license
+
+Original application code is MIT licensed. The [official starter dataset](https://github.com/isc-chlangle/sc-developer-contest-setup/tree/90f15b90705043aab2cd79092db925acc3604a62/dataset) and [gateway configuration](https://github.com/intersystems-community/sco-community-setup-example/tree/6e0119435e209739f59cb325ce68c5f5433b1f76) are downloaded from their respective upstream projects. Container images are distributed by InterSystems.
+
+## Technology bonus table
+
+| Technology | Implementation | How to check |
+|---|---|---|
+| Docker container usage | Pinned SCO Community image and official web gateway | Run the clean install |
+| Embedded Python | Packing.API calls Python in the SC namespace for native SQL, inventory and issue handling | Run the API checks |
+| Business intelligence visualization | PackingReceipts cube and supplier-specific SCO Business KPIs alongside the warehouse shift brief | Compare the native values with the six rows above |
