@@ -24,3 +24,6 @@ jobs:
             grep -E 'INSTALL ERROR|ERROR #|HTTP Error|SCO request failed|AssertionError|JSONDecodeError|RuntimeError|TypeError|KeyError|AttributeError' "$RUNNER_TEMP/packing-test.log" | tail -8 | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           fi
+          if [[ "$GITHUB_REF" == refs/heads/verify-packing-regressions ]]; then
+            python3 -B verify-load.py
+          fi
