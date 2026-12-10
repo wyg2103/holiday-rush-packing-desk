@@ -1,6 +1,6 @@
 # Holiday Rush Packing Desk
 
-**TL;DR** — Open one shift brief to decide which supplier to call, which lot to release and which stock to inspect. Packing Desk runs in the SC namespace of InterSystems Supply Chain Orchestrator Community Edition. It uses the official CrunchCo snapshot, a native Analytics cube and six SCO Business KPIs, an IRIS REST dispatch class, and native SCO issues.
+**TL;DR** — Open one shift brief to decide which supplier to call, which lot to release and which stock to inspect. Packing Desk runs in the SC namespace of InterSystems Supply Chain Orchestrator Community Edition. Two Analytics cubes power six supplier Business KPIs and one humidity KPI. The dashboard reads their native SCO values, the IRIS lot API finds the earliest shippable stock, and high humidity opens a native warehouse issue.
 
 ## Start from a clean clone
 
@@ -33,7 +33,7 @@ python3 -B verify.py
 curl --user "$PACKING_USER" 'http://127.0.0.1:52773/packing/lots/PART006?shipDate=2026-12-11'
 ```
 
-The CLI requests the password interactively for the curl example. The automated check uses the exported environment variables. The public [end-to-end runs](https://github.com/wyg2103/holiday-rush-packing-desk/actions/workflows/packing-desk.yml) repeat the clean installation and test the real gateway, native Business KPI values, date boundary, duplicate observation and native issue readback.
+The CLI requests the password interactively for the curl example. The automated check uses the exported environment variables. The public [end-to-end runs](https://github.com/wyg2103/holiday-rush-packing-desk/actions/workflows/packing-desk.yml) repeat the clean installation and test the real gateway, native Business KPI values, date boundary, duplicate observation and native issue readback. With Chrome and a matching ChromeDriver on your PATH, run `python3 -B verify-browser.py` after `verify.py` to exercise the dashboard controls.
 
 | Supplier | On time | Due POs | Due POs with split receipts |
 |---|---:|---:|---:|

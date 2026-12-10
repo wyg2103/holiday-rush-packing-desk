@@ -1,14 +1,25 @@
 from client import request
+from urllib.error import HTTPError
 
 path = "/api/SC/scbi/v1/kpi/definitions"
-existing = {row["name"] for row in request(path)}
+
+
 def save(definition):
     name = definition["name"]
-    if name in existing:
-        request(path + "/" + name, definition, "PUT")
-    else:
+    resource = path + "/" + name
+    try:
+        current = request(resource)
+    except HTTPError as err:
+        if err.code != 404:
+            raise
+        current = None
+    if current is None:
         request(path, definition, "POST")
-    assert request(path + "/" + name)["name"] == name
+    elif current.get("name") == name:
+        request(resource, definition, "PUT")
+    else:
+        raise RuntimeError(f"SCO could not read {name}: {current}")
+    assert request(resource)["name"] == name
     print("Registered", name)
 
 for supplier in request("/packing/brief")["suppliers"]:
