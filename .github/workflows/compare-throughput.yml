@@ -1,0 +1,60 @@
+name: Compare alert index throughput on one runner
+on:
+  push:
+    branches: [verify-packing-regressions]
+    paths:
+      - .github/workflows/compare-throughput.yml
+      - compare-writes.py
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      OLD: 161f684fd25fb3d06b400f51d760fa1afa3dd446
+      NEW: 7bf8e65c4a0a92f9ad47d418eb02da48a006a029
+      PACKING_CI_FIXTURES: "1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run balanced trials with fresh SCO databases
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code "$OLD" "$NEW" -- verify-load.py verify.py verify-browser.py compose.yaml desk.py
+          export PACKING_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$PACKING_PASSWORD"
+          expected_seed=""
+          for mode in mixed writes; do
+            trial=0
+            for revision in "$OLD" "$NEW" "$NEW" "$OLD"; do
+              trial=$((trial + 1))
+              echo "::group::$mode trial $trial $revision"
+              dest=$(mktemp -d "$RUNNER_TEMP/packing-trial.XXXXXXXX")
+              git archive "$revision" | tar -x -C "$dest"
+              cd "$dest"
+              trap 'docker compose down --volumes' EXIT
+              bash install.sh
+              python3 -B verify.py
+              python3 -B verify-browser.py
+              # Hold the pre-load weather receipt constant across all eight databases.
+              seed=$(python3 -B "$GITHUB_WORKSPACE/compare-writes.py" seed "$revision")
+              echo "$seed"
+              if [[ -z "$expected_seed" ]]; then expected_seed=$seed; fi
+              [[ "$seed" == "$expected_seed" ]]
+              if [[ "$mode" == mixed ]]; then
+                GITHUB_SHA="$revision" python3 -B verify-load.py
+              else
+                python3 -B "$GITHUB_WORKSPACE/compare-writes.py" writes "$revision"
+              fi
+              docker compose down --volumes
+              trap - EXIT
+              cd "$GITHUB_WORKSPACE"
+              echo "::endgroup::"
+            done
+          done
