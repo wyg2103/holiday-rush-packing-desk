@@ -48,7 +48,7 @@ assert first["issue"] == again["issue"] and first["issue"]
 native = request("/api/SC/scdata/v1/issues/" + first["issue"])
 peak = request("/api/SC/scbi/v1/kpi/values/PackingHumidityPeak")["values"][0]["value"]
 assert float(peak) >= 83, peak
-assert native["impactedObjectId"] == b["warehouse"]["id"] and native["status"] == "Open", native
+assert native["impactedObjectId"] == b["warehouse"]["id"] and native["status"].lower() == "open", native
 after = request("/packing/brief")
 assert after["weather"]["rh"] == 83 and sum(i["id"] == first["issue"] for i in after["issues"]) == 1
 print("High humidity created one native SCO issue; normal RH and duplicate replay verified.")
@@ -57,5 +57,7 @@ auth = base64.b64encode((os.environ.get("PACKING_USER","SuperUser")+":"+os.envir
 with urllib.request.urlopen(urllib.request.Request(BASE+"/packing/",headers={"Authorization":"Basic "+auth})) as res:
     html = res.read().decode()
 assert all(s in html for s in ("Call suppliers","Release a lot","Hold short-dated stock","Inspect humidity exposure"))
-assert len(after["holds"]) and len(after["items"])
+assert sum(h["lots"] for h in after["holds"]) == 62
+assert sum(h["units"] for h in after["holds"]) == 69660
+assert len(after["items"])
 print("The warehouse dashboard, action data and native issue readback are available.")

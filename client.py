@@ -27,7 +27,9 @@ def request(path, body=None, method=None):
         if err.code >= 500:
             try:
                 body = json.load(err)
-                print("SCO request failed:", err.code, path, str(body.get("summary",body.get("error","")))[:500])
+                detail = body.get("errors") or [body]
+                reason = detail[0].get("error") or body.get("summary") or body.get("Message")
+                print("SCO request failed:", err.code, path, str(reason)[:1400])
             except (ValueError, AttributeError):
                 pass
         raise

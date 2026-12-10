@@ -90,10 +90,17 @@ def humidity(payload):
             if not rows("SELECT uid FROM SC_Data.Issue WHERE uid=?", uid):
                 description = (f"{source}: {rh}% outdoor RH at {stamp:%Y-%m-%d %H:%M} UTC. "
                                "Check indoor RH near the receiving doors and inspect unsealed bakery cases.")
-                iris.sql.exec(
-                    "INSERT INTO SC_Data.Issue (uid,description,impactedObjectType,impactedObjectId,"
-                    "triggerType,status,severity) VALUES (?,?,?,?,?,?,?)",
-                    uid, description, "Location", WAREHOUSE, "External", "Open", 3)
+                issue = iris.cls("SC.Data.Issue")._New()
+                issue.uid = uid
+                issue.description = description
+                issue.impactedObjectType = "Location"
+                issue.impactedObjectId = WAREHOUSE
+                issue.triggerType = "API"
+                issue.status = "open"
+                issue.severity = 3
+                status = issue._Save()
+                if status != 1:
+                    raise RuntimeError(iris.cls("%SYSTEM.Status").GetErrorText(status))
         reading = dict(time=stamp.isoformat(timespec="minutes"), rh=rh, source=source, issue=issue_id)
         if not existing:
             iris.sql.exec("INSERT INTO Packing.Observation (EventKey,Site,SourceName,Observed,Humidity,IssueUid) "
