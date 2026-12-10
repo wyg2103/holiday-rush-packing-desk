@@ -1,0 +1,50 @@
+name: Diagnose native supplier KPI latency
+on:
+  push:
+    branches: [verify-packing-regressions]
+    paths:
+      - .github/workflows/kpi-diagnosis.yml
+      - diagnose-kpi.py
+      - Packing.KpiWaitSample.cls
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  reproduce:
+    if: github.ref == 'refs/heads/verify-packing-regressions'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        application:
+          - d6bf09bba5da66c5913451f78f5bc2ad8332f0dd
+          - 1f144bf6282962293607e6df50657f8b4fc65262
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ matrix.application }}
+          path: application
+          persist-credentials: false
+      - name: Reproduce the original data and load with diagnostics
+        working-directory: application
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PACKING_CI_FIXTURES=1
+          export PACKING_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$PACKING_PASSWORD"
+          bash install.sh
+          python3 -B verify.py
+          python3 -B verify-browser.py
+          if [[ -f verify-native.py ]]; then
+            python3 -B verify-native.py features
+            python3 -B verify-native.py profile
+          else
+            python3 -B weather.py
+          fi
+          python3 -B ../diagnose-kpi.py
