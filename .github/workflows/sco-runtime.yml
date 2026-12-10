@@ -1,0 +1,42 @@
+name: Verify contest runtime
+
+on: workflow_dispatch
+
+permissions: {}
+
+jobs:
+  start-sco:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SCO_IMAGE: containers.intersystems.com/intersystems/supplychainorchestrator-community:2026.1-1.7.3@sha256:b3f81d4a530251b9ed937125599b5f9c1fbde8f9b965b1a9f2098ec1febf6197
+      SCO_CONTAINER: holiday-rush-sco-runtime
+    steps:
+      - name: Start the official SCO image and check the SC namespace
+        shell: bash
+        run: |
+          docker pull "$SCO_IMAGE"
+          docker run --detach --name "$SCO_CONTAINER" "$SCO_IMAGE"
+          trap 'docker rm -f "$SCO_CONTAINER" >/dev/null 2>&1 || true' EXIT
+
+          for attempt in {1..30}; do
+            if [[ "$(docker inspect --format '{{.State.Running}}' "$SCO_CONTAINER")" != true ]]; then
+              break
+            fi
+
+            if result=$(timeout 8s docker exec -i "$SCO_CONTAINER" iris session IRIS -U SC <<'OBJECTSCRIPT'
+          write !,$select($namespace="SC":"SCO_RUNTIME_READY",1:"WRONG_NAMESPACE"),!
+          halt
+          OBJECTSCRIPT
+            ) && grep -Eq '^[[:space:]]*SCO_RUNTIME_READY[[:space:]]*$' <<< "$result"; then
+              echo 'The official SCO image is running and the SC namespace is accessible.'
+              exit 0
+            fi
+
+            sleep 5
+          done
+
+          docker logs --tail 100 "$SCO_CONTAINER" >&2
+          echo 'The official SCO image did not make the SC namespace available.' >&2
+          exit 1
+
