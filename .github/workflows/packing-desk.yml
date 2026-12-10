@@ -10,10 +10,13 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Check batch labels and weather receipts
+        run: python3 -B -m unittest -v test_regressions
       - name: Install and test against a clean SCO database
         shell: bash
         run: |
           set -euo pipefail
+          export PACKING_CI_FIXTURES=1
           export PACKING_PASSWORD="$(openssl rand -hex 24)"
           echo "::add-mask::$PACKING_PASSWORD"
           set -o pipefail

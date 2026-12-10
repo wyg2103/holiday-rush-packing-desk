@@ -32,6 +32,7 @@ def seed():
                 lot["uid"], lot["location"], lot["product"], lot["uid"], lot["quantity"],
                 lot["uom"], lot["expiry"])
         settings = iris.gref("^PackingDesk")
+        settings["day"] = sample["snapshot"]
         settings["warehouse"] = json.dumps(sample["warehouse"])
         settings["commitments"] = json.dumps(sample["commitments"])
         settings["items"] = json.dumps({r["product"]: r["name"] for r in sample["lots"]})
@@ -41,6 +42,20 @@ def seed():
         raise
 
 
+def shipping_cutoff(ship):
+    return (ship + timedelta(days=22)).isoformat() + " 00:00:00"
+
+
+def lot_record(row):
+    uid, number, product, units, uom, expiry = row
+    return dict(inventoryId=uid, lot=number or None, product=product, available=float(units),
+                unit=uom, expires=str(expiry)[:10])
+
+
+LOT_COLUMNS = "uid, lotNumber, productId, quantity-COALESCE(quantityReserved,0), quantityUom, expirationDate"
+AVAILABLE_STOCK = " FROM SC_Data.ProductInventory WHERE siteLocationId=? AND quantity>COALESCE(quantityReserved,0)"
+
+
 def eligible_lot(item, day):
     try:
         ship = date.fromisoformat(day)
@@ -48,17 +63,23 @@ def eligible_lot(item, day):
             raise ValueError
     except ValueError:
         return {"error": "invalid_ship_date"}
-    cutoff = (ship + timedelta(days=22)).isoformat()
+    if day < iris.gref("^PackingDesk")["day"]:
+        return {"error": "before_inventory_snapshot"}
     result = rows(
-        "SELECT TOP 1 uid, productId, quantity-COALESCE(quantityReserved,0), quantityUom, expirationDate "
-        "FROM SC_Data.ProductInventory WHERE siteLocationId=? AND productId=? "
-        "AND quantity>COALESCE(quantityReserved,0) AND expirationDate>=? ORDER BY expirationDate,uid",
-        WAREHOUSE, item, cutoff + " 00:00:00")
+        "SELECT TOP 1 " + LOT_COLUMNS + AVAILABLE_STOCK +
+        " AND productId=? AND expirationDate>=? ORDER BY expirationDate,uid", WAREHOUSE, item, shipping_cutoff(ship))
     if not result:
         return {"error": "no_eligible_lot", "product": item, "shipDate": day}
-    uid, product, units, uom, expiry = result[0]
-    return dict(lot=uid, product=product, available=float(units), unit=uom, expires=str(expiry)[:10],
-                shipDate=day, remainingDays=(date.fromisoformat(str(expiry)[:10])-ship).days)
+    lot = lot_record(result[0])
+    lot.update(shipDate=day, remainingDays=(date.fromisoformat(lot["expires"])-ship).days)
+    return lot
+
+
+def held_lots(item):
+    cutoff = shipping_cutoff(date.fromisoformat(iris.gref("^PackingDesk")["day"]))
+    result = rows("SELECT " + LOT_COLUMNS + AVAILABLE_STOCK +
+                  " AND productId=? AND expirationDate<? ORDER BY expirationDate,uid", WAREHOUSE, item, cutoff)
+    return [lot_record(row) for row in result]
 
 
 def humidity(payload):
@@ -69,6 +90,7 @@ def humidity(payload):
         stamp = datetime.strptime(current["time"], "%Y-%m-%dT%H:%M")
         warehouse = json.loads(iris.gref("^PackingDesk")["warehouse"])
         if (type(rh) not in (int, float) or not math.isfinite(rh) or not 0 <= rh <= 100
+                or round(rh, 2) != rh
                 or doc["current_units"]["relative_humidity_2m"] != "%"
                 or doc["utc_offset_seconds"] != 0 or doc["source"] not in ("Open-Meteo", "Demo replay")
                 or abs(float(doc["latitude"]) - warehouse["lat"]) > 0.15
@@ -125,27 +147,32 @@ def brief():
                      "FROM Packing.Receipt GROUP BY Supplier,SupplierName ORDER BY AVG(Score),Supplier")]
     for supplier in suppliers:
         supplier["commitments"] = commitments.get(supplier["code"], {"due": 0, "onTime": 0})
-    cutoff = "2027-01-02 00:00:00"
+    day = state["day"]
+    cutoff = shipping_cutoff(date.fromisoformat(day))
     holds = [dict(item=item, name=products.get(item,item), lots=int(n), units=float(units))
-             for item,n,units in rows("SELECT productId,COUNT(*),SUM(quantity-COALESCE(quantityReserved,0)) "
-                "FROM SC_Data.ProductInventory WHERE siteLocationId=? AND expirationDate<? "
-                "AND quantity>COALESCE(quantityReserved,0) GROUP BY productId ORDER BY 3 DESC", WAREHOUSE, cutoff)]
+             for item,n,units in rows("SELECT productId,COUNT(*),SUM(quantity-COALESCE(quantityReserved,0))" +
+                AVAILABLE_STOCK + " AND expirationDate<? GROUP BY productId ORDER BY 3 DESC,productId", WAREHOUSE, cutoff)]
     issues = [dict(id=key, status=status, text=description) for key,status,description in rows(
         "SELECT TOP 10 uid,status,description FROM SC_Data.Issue WHERE impactedObjectId=? AND uid LIKE 'PACK-RH-%' "
         "ORDER BY recordCreatedTime DESC,uid DESC", WAREHOUSE)]
-    observations = rows("SELECT TOP 1 Observed, Humidity, SourceName, IssueUid FROM Packing.Observation "
-                        "WHERE Site=? ORDER BY Observed DESC,EventKey DESC", WAREHOUSE)
-    weather = None
-    if observations:
-        t, rh, source, issue = observations[0]
-        weather = dict(time=t, rh=float(rh), source=source, issue=issue)
-    return dict(day="2026-12-11", warehouse=json.loads(state["warehouse"]), suppliers=suppliers, holds=holds,
-                items=products, weather=weather, issues=issues)
+    def latest(source):
+        observations = rows("SELECT TOP 1 Observed,Humidity,IssueUid FROM Packing.Observation "
+                            "WHERE Site=? AND SourceName=? ORDER BY Observed DESC", WAREHOUSE, source)
+        if observations:
+            t, rh, issue = observations[0]
+            return dict(time=t, rh=float(rh), source=source, issue=issue or None)
+
+    live = latest("Open-Meteo")
+    replay = latest("Demo replay")
+    return dict(day=day, warehouse=json.loads(state["warehouse"]), suppliers=suppliers, holds=holds,
+                items=products, weather=live or replay, replay=replay, issues=issues)
 
 
 def dispatch(action, value, day):
     if action == "lot":
         answer = eligible_lot(value, day)
+    elif action == "holds":
+        answer = held_lots(value)
     elif action == "weather":
         answer = humidity(value)
     else:

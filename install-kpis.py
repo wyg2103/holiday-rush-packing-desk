@@ -31,6 +31,7 @@ for supplier in request("/packing/brief")["suppliers"]:
                       kpiConditions=[f"[Supplier].[H1].[Code].&[{code}]"]))
     save(definition)
 
-save(dict(name="PackingHumidityPeak", label="Peak observed outdoor RH (%)", status="Active", type="DeepSee",
+save(dict(name="PackingHumidityPeak", label="Peak live outdoor RH (%)", status="Active", type="DeepSee",
           deepseeKpiSpec=dict(namespace="SC", cube="PackingWeather", kpiMeasure="PeakHumidity", valueType="raw",
-                              kpiConditions=["[Site].[H1].[Code].&[LOC-WARE-001]"])))
+                              kpiConditions=["[Site].[H1].[Code].&[LOC-WARE-001]",
+                                             "[Source].[H1].[Name].&[Open-Meteo]"])))

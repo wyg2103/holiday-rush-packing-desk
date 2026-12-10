@@ -1,5 +1,7 @@
 Class Packing.Observation Extends %Persistent
 {
+Parameter DSTIME = "AUTO";
+
 Property EventKey As %String;
 Index Event On EventKey [ Unique ];
 Property Site As %String;

@@ -4,8 +4,10 @@ XData UrlMap
 {
 <Routes>
   <Route Url="/" Method="GET" Call="Home"/>
+  <Route Url="/warehouse" Method="GET" Call="Warehouse"/>
   <Route Url="/brief" Method="GET" Call="Brief"/>
   <Route Url="/lots/:item" Method="GET" Call="Lot"/>
+  <Route Url="/holds/:item" Method="GET" Call="Holds"/>
   <Route Url="/weather" Method="POST" Call="Weather"/>
 </Routes>
 }
@@ -20,6 +22,13 @@ ClassMethod Home() As %Status
     quit $$$OK
 }
 
+ClassMethod Warehouse() As %Status
+{
+    set %response.ContentType="application/json"
+    write ^PackingDesk("warehouse")
+    quit $$$OK
+}
+
 ClassMethod Brief() As %Status
 {
     set %response.ContentType="application/json"
@@ -30,10 +39,17 @@ ClassMethod Brief() As %Status
 ClassMethod Lot(item As %String) As %Status
 {
     set %response.ContentType="application/json"
-    set result=..Dispatch("lot",item,$get(%request.Data("shipDate",1),"2026-12-11"))
+    set result=..Dispatch("lot",item,$get(%request.Data("shipDate",1),^PackingDesk("day")))
     set data=##class(%DynamicObject).%FromJSON(result)
     if data.%IsDefined("error") { set %response.Status=$select(data.error="no_eligible_lot":"404 Not Found",1:"400 Bad Request") }
     write result
+    quit $$$OK
+}
+
+ClassMethod Holds(item As %String) As %Status
+{
+    set %response.ContentType="application/json"
+    write ..Dispatch("holds",item,"")
     quit $$$OK
 }
 
@@ -48,7 +64,8 @@ ClassMethod Weather() As %Status
         set result=..Dispatch("weather",body,"")
         set data=##class(%DynamicObject).%FromJSON(result)
         if 'data.%IsDefined("error") {
-            set sc=##class(%DeepSee.Utils).%BuildCube("PackingWeather",0,0)
+            // Retry synchronization even for a replay: a prior sync can fail after the observation commits.
+            set sc=##class(%DeepSee.Utils).%SynchronizeCube("PackingWeather",0)
             $$$ThrowOnError(sc)
         }
     } catch err {

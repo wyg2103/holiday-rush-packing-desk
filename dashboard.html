@@ -10,10 +10,10 @@
 <section><h2>Call suppliers</h2><p id="call"></p><table><thead><tr><th>Supplier</th><th>Full POs / due</th><th>PO rate</th><th>Split POs</th><th>Shipments on promise / due</th></tr></thead><tbody id="suppliers"></tbody></table>
 <small>A full PO has every line by the buyer's requested day. Each shipment has its own supplier commitment, counted once across all its lines.</small></section>
 <section><h2>Release a lot</h2><p>Pick the first expiry that leaves the store more than three weeks of shelf life.</p>
-<form id="pick"><div><label for="item">Packing item</label><select id="item"></select></div><div><label for="day">Ship date</label><input id="day" type="date" value="2026-12-11" required></div><button>Find lot</button></form>
+<form id="pick"><div><label for="item">Packing item</label><select id="item"></select></div><div><label for="day">Ship date</label><input id="day" type="date" required></div><button>Find lot</button></form>
 <output id="lot" aria-live="polite">Choose a packing item.</output></section>
 <section><h2>Hold short-dated stock</h2><p id="hold"></p><table><thead><tr><th>Item</th><th>Lots</th><th>Available units</th></tr></thead><tbody id="holds"></tbody></table></section>
-<section><h2>Inspect humidity exposure</h2><p id="weather"></p><div id="issues"></div><small>Outdoor relative humidity is an early warning. Verify indoor conditions before moving stock.</small></section></div></main>
+<section><h2>Inspect humidity exposure</h2><p id="weather"></p><p id="replay" hidden></p><div id="issues"></div><small>Outdoor relative humidity is an early warning. Verify indoor conditions before moving stock.</small></section></div></main>
 <script>
 const element = id => document.getElementById(id);
 let requestNumber = 0;
@@ -35,7 +35,8 @@ async function nativeValue(name) {
   if (!res.ok) throw Error('SCO KPI ' + name + ' returned ' + res.status);
   const result = await res.json();
   const value = result.values?.[0]?.value;
-  if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+  if ((typeof value !== 'number' && !(typeof value === 'string' && value.trim())) ||
+      !Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > 100) {
     throw Error('Missing native KPI value for ' + name);
   }
   return Number(value);
@@ -44,6 +45,11 @@ async function nativeValue(name) {
 async function pick(event) {
   if (event) event.preventDefault();
   const sequence = ++requestNumber;
+  const shipDay = element('day');
+  if (!shipDay.validity.valid) {
+    element('lot').textContent = 'Choose a ship date on or after ' + shipDay.min + '.';
+    return;
+  }
   const params = new URLSearchParams({shipDate: element('day').value});
   element('lot').textContent = 'Checking available inventory…';
   try {
@@ -56,6 +62,10 @@ async function pick(event) {
       return;
     }
     if (!res.ok) throw Error(data.error || res.status);
+    if (!data.lot) {
+      element('lot').textContent = 'Hold this pick. Verify the missing lot number for inventory record ' + data.inventoryId + '.';
+      return;
+    }
     element('lot').textContent = data.available + ' ' + data.unit + ' available from lot ' + data.lot +
       '. Expires ' + data.expires + ' (' + data.remainingDays + ' days after shipment).';
   } catch (err) {
@@ -66,26 +76,82 @@ async function pick(event) {
 async function showSuppliers(suppliers) {
   const ranked = await Promise.all(suppliers.map(async s => {
     const kpi = 'PackingOTD' + s.code.replace('-', '');
-    return {...s, rate: await nativeValue(kpi)};
+    try {
+      return {...s, rate: await nativeValue(kpi)};
+    } catch {
+      return {...s, rate: null};
+    }
   }));
-  ranked.sort((a,b) => a.rate - b.rate || a.code.localeCompare(b.code));
+  ranked.sort((a,b) => (a.rate ?? Infinity) - (b.rate ?? Infinity) || a.code.localeCompare(b.code));
   const first = ranked[0];
-  element('call').textContent = first ? 'Start with ' + first.name + ' — ' +
-    (first.due - first.onTime) + ' due orders missed their full-receipt deadline.' : 'No due purchase orders.';
+  if (!first) {
+    element('call').textContent = 'No due purchase orders.';
+  } else if (ranked.some(s => s.rate === null)) {
+    element('call').textContent = 'Supplier ranking incomplete. Review missed orders while KPI data is unavailable.';
+  } else {
+    element('call').textContent = 'Start with ' + first.name + ' — ' +
+      (first.due - first.onTime) + ' due orders missed their full-receipt deadline.';
+  }
   for (const s of ranked) {
     const rate = document.createElement('span');
     rate.className = 'rate';
-    rate.textContent = s.rate.toFixed(1) + '%';
-    const meter = document.createElement('meter');
-    meter.min = 0;
-    meter.max = 100;
-    meter.value = s.rate;
-    meter.setAttribute('aria-label', s.name + ' on-time delivery rate');
-    rate.append(meter);
+    if (s.rate === null) {
+      rate.textContent = 'KPI unavailable';
+    } else {
+      rate.textContent = s.rate.toFixed(1) + '%';
+      const meter = document.createElement('meter');
+      meter.min = 0;
+      meter.max = 100;
+      meter.value = s.rate;
+      meter.setAttribute('aria-label', s.name + ' on-time delivery rate');
+      rate.append(meter);
+    }
     const promises = s.commitments;
     tableRow('suppliers', [s.name, s.onTime + ' / ' + s.due, rate, s.split,
       promises.onTime + ' / ' + promises.due]);
   }
+}
+
+async function showLivePeak() {
+  try {
+    const peak = await nativeValue('PackingHumidityPeak');
+    element('weather').append(' · Peak across live observations ' + peak + '%');
+  } catch {
+    element('weather').append(' · Live peak unavailable');
+  }
+}
+
+function holdDetails(group) {
+  const details = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = group.name;
+  const list = document.createElement('ul');
+  list.style.overflowWrap = 'anywhere';
+  details.append(summary, list);
+  let loading = false;
+  details.addEventListener('toggle', async () => {
+    if (!details.open || loading) return;
+    loading = true;
+    list.textContent = 'Loading held lots…';
+    try {
+      const res = await fetch('holds/' + encodeURIComponent(group.item));
+      if (!res.ok) throw Error(res.status);
+      const lots = await res.json();
+      list.replaceChildren();
+      for (const stock of lots) {
+        const row = document.createElement('li');
+        const label = stock.lot ? 'Lot ' + stock.lot : 'Verify missing lot number for inventory record ' + stock.inventoryId;
+        row.textContent = label + ' · expires ' + stock.expires + ' · ' + stock.available + ' ' + stock.unit;
+        list.append(row);
+      }
+      if (!lots.length) list.textContent = 'No lots currently on hold.';
+    } catch {
+      list.textContent = 'Could not load held lots. Close and reopen to retry.';
+    } finally {
+      loading = false;
+    }
+  });
+  return details;
 }
 
 async function load() {
@@ -94,6 +160,8 @@ async function load() {
     if (!res.ok) throw Error(res.status);
     const data = await res.json();
     element('status').textContent = 'Inventory and receipts as of ' + data.day + ' · Warehouse ' + data.warehouse.id;
+    element('day').min = data.day;
+    element('day').value = data.day;
     for (const [id,name] of Object.entries(data.items).sort()) {
       element('item').add(new Option(name + ' · ' + id, id));
     }
@@ -101,12 +169,16 @@ async function load() {
     const heldUnits = data.holds.reduce((a,b) => a + b.units, 0);
     element('hold').textContent = heldUnits.toLocaleString() + ' available units miss the shipment window on ' +
       data.day + '. Set these aside for disposition.';
-    for (const h of data.holds) tableRow('holds', [h.name, h.lots, h.units]);
+    for (const h of data.holds) tableRow('holds', [holdDetails(h), h.lots, h.units]);
     if (data.weather) {
       const reading = data.weather;
       element('weather').textContent = reading.rh + '% outdoor RH · ' + reading.source + ' · ' + reading.time + ' UTC';
     } else {
       element('weather').textContent = 'No weather observation received yet.';
+    }
+    if (data.replay && data.weather?.source === 'Open-Meteo') {
+      element('replay').textContent = 'Demo replay: ' + data.replay.rh + '% at ' + data.replay.time + ' UTC';
+      element('replay').hidden = false;
     }
     for (const issue of data.issues) {
       const box = document.createElement('p');
@@ -117,11 +189,8 @@ async function load() {
     element('panels').hidden = false;
     element('pick').addEventListener('submit', pick);
     for (const id of ['item','day']) element(id).addEventListener('change', () => pick());
-    await Promise.all([pick(), showSuppliers(data.suppliers)]);
-    if (data.weather) {
-      const peak = await nativeValue('PackingHumidityPeak');
-      element('weather').append(' · Peak across recorded observations ' + peak + '%');
-    }
+    await Promise.all([pick(), showSuppliers(data.suppliers),
+      data.weather?.source === 'Open-Meteo' && showLivePeak()]);
   } catch (err) {
     element('status').className = 'fail';
     element('status').textContent = 'Could not load the full warehouse brief: ' + err.message;

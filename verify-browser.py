@@ -54,11 +54,32 @@ def run():
             command(base + "/url", {"url":BASE + "/packing/"})
             wait_for("return document.querySelectorAll('#suppliers tr').length === 6")
             wait_for("return document.getElementById('lot').textContent.includes('ff7cdb7c-2da2-42eb-978b-c5a4f0ccee74')")
-            wait_for("return document.querySelector('#issues').textContent.includes('PACK-RH-DEMO-202612111200')")
+            wait_for("return !!document.querySelector('#issues .issue')")
+            script("const s=[...document.querySelectorAll('#holds summary')].find(s => s.textContent === 'Shortbread Tin'); s.click()")
+            wait_for("const d=document.querySelector('#holds details[open]'); return d && d.querySelectorAll('li').length === 3 && "
+                     "d.textContent.includes('372c1c4a-8e8c-4073-8847-c591e4355023') && d.textContent.includes('780 Each')")
+            if os.environ.get("PACKING_CI_FIXTURES") == "1":
+                wait_for("return document.querySelectorAll('#issues .issue').length === 10 && document.querySelector('#issues').textContent.includes('PACK-RH-LIVE-20261208')")
+                wait_for("return document.querySelector('#weather').textContent.includes('65% outdoor RH · Open-Meteo') && document.querySelector('#weather').textContent.includes('Peak across live observations 76%') && document.querySelector('#replay').textContent.includes('83%')")
+            script("const d=document.querySelector('#day');d.value='2026-12-10';d.dispatchEvent(new Event('change'))")
+            wait_for("return document.querySelector('#day').validity.rangeUnderflow && document.querySelector('#lot').textContent.includes('on or after 2026-12-11')")
+            script("const d=document.querySelector('#day');d.value='2026-12-20';d.dispatchEvent(new Event('change'))")
+            wait_for("return document.querySelector('#lot').textContent.includes('670') && document.querySelector('#lot').textContent.includes('37cc8de1-a77f-4486-a07b-b07cfdb335d2')")
             script("const d=document.querySelector('#day');d.value='2035-01-01';d.dispatchEvent(new Event('change'))")
             wait_for("return document.querySelector('#lot').textContent.includes('No available lot')")
             script("const d=document.querySelector('#day');d.value='2026-12-11';document.querySelector('#pick button').click()")
             wait_for("return document.querySelector('#lot').textContent.includes('250')")
+            wait_for("return document.querySelectorAll('#suppliers meter').length === 6")
+            for pattern, available in [("*PackingOTDSUP0001", 5), ("*PackingOTD*", 0)]:
+                command(base + "/goog/cdp/execute", {"cmd":"Network.setBlockedURLs","params":{"urls":[pattern]}})
+                command(base + "/refresh", {})
+                wait_for("return document.querySelectorAll('#suppliers tr').length === 6 && "
+                         f"document.querySelectorAll('#suppliers meter').length === {available} && "
+                         f"[...document.querySelectorAll('#suppliers tr')].filter(r => r.cells[2].textContent === 'KPI unavailable').length === {6 - available} && "
+                         "document.querySelector('#call').textContent.includes('ranking incomplete')")
+                wait_for("return document.querySelector('#lot').textContent.includes('250')")
+                if os.environ.get("PACKING_CI_FIXTURES") == "1":
+                    wait_for("return document.querySelector('#weather').textContent.includes('Peak across live observations 76%')")
             print("Chrome rendered six suppliers, native issue status, and the no-lot and restored pick states.")
         finally:
             if 'base' in locals():

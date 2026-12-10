@@ -8,7 +8,7 @@ from client import request
 
 
 def ingest(replay):
-    warehouse = request("/packing/brief")["warehouse"]
+    warehouse = request("/packing/warehouse")
     if replay:
         observation = {"source":"Demo replay", "latitude":warehouse["lat"], "longitude":warehouse["lon"],
                        "utc_offset_seconds":0, "current_units":{"relative_humidity_2m":"%"},
@@ -20,7 +20,24 @@ def ingest(replay):
         with urllib.request.urlopen(url, timeout=20) as response:
             observation = json.load(response)
         observation["source"] = "Open-Meteo"
-    return request("/packing/weather", observation)
+    saved = request("/packing/weather", observation)
+    current = observation["current"]
+    time = current["time"]
+    rh = current["relative_humidity_2m"]
+    source = observation["source"]
+    expected_issue = None
+    if rh >= 75:
+        minute = time.replace("-", "").replace("T", "").replace(":", "")
+        expected_issue = f"PACK-RH-{'DEMO' if replay else 'LIVE'}-{minute}"
+    expected = dict(time=time, rh=rh, source=source, issue=expected_issue)
+    if (not isinstance(saved, dict) or type(saved.get("rh")) not in (int, float)
+            or any(key not in saved or saved[key] != value for key, value in expected.items())):
+        raise RuntimeError("SCO receipt does not match the submitted weather observation")
+    if expected_issue:
+        issue = request("/api/SC/scdata/v1/issues/" + expected_issue)
+        if not isinstance(issue, dict) or issue.get("impactedObjectId") != warehouse["id"] or not issue.get("status"):
+            raise RuntimeError("Could not verify the native humidity issue for this warehouse")
+    return saved
 
 
 if __name__ == "__main__":
