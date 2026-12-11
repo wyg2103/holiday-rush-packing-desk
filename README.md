@@ -6,9 +6,12 @@
 
 Use Bash on Linux, macOS or WSL with Docker Engine, Docker Compose v2, Python 3.10+, curl and Git. The installer downloads the contest data and official gateway configuration at fixed revisions. Allow outbound HTTPS for these downloads and the two InterSystems container images. Port 52773 must be free on the local machine.
 
+The checkout below selects the exact application revision used in the linked acceptance runs.
+
 ```bash
 git clone https://github.com/wyg2103/holiday-rush-packing-desk.git
 cd holiday-rush-packing-desk
+git checkout --detach fd8c2032781176a3e054f47518732ec4fce4bef3
 export PACKING_USER=SuperUser
 read -rsp "Choose a new password for this local SCO demo: " PACKING_PASSWORD
 echo
@@ -21,6 +24,8 @@ Choose a new demo-only password of at least 12 characters. The installer sets it
 
 ## Run the shift
 
+Start with **Call suppliers**. In the December 11 snapshot, Prairie Crunch Snacks (`SUP-0005`) received full credit on 111 of 199 due purchase orders (55.8%). The desk puts it first on the call list because 88 orders missed full receipt by their deadline. Then use **Release a lot** to make the packing decision.
+
 1. **Call suppliers.** Read the lowest full-receipt rate and its sample size. The metric counts each PO whose requested delivery date is on or before the December 11 snapshot. For every order line, add actual quantities delivered by its deadline across every linked shipment. A PO earns 100 only if every line is complete, otherwise 0. The cube averages these scores per supplier. A future-due PO contributes no observation. Undelivered or late quantities cannot rescue the deadline score. The split count reports POs with multiple distinct received shipments as of the snapshot.
 2. **Release a lot.** Select Shortbread Tin (`PART006`) and December 11. The pick should show lot `ff7cdb7c-2da2-42eb-978b-c5a4f0ccee74`, 250 available, expiring January 10. Change the ship date to December 19, then December 20. The lot qualifies with 22 days left and drops out at 21. On December 20 the next eligible lot has 670 units and expires January 11. Ship dates before the inventory snapshot are rejected. The API subtracts reserved quantity, limits stock to CrunchCo's warehouse, and breaks equal expiry timestamps by inventory UID. Selection is a read-only packing recommendation. It does not reserve stock.
 3. **Hold stock.** Expand Shortbread Tin in the hold table. The December 11 snapshot shows three lots with 780, 920 and 1,149 units expiring December 19, 24 and 30 respectively. Use their lot numbers to set those units aside. The December 11 release recommendation for the same item remains eligible.
@@ -32,7 +37,7 @@ In the lot and hold responses, `lot` is the physical lot number and `inventoryId
 
 The weather collector checks the saved time, source, humidity and issue reference against the submitted reading. At or above 75% it also reads the native issue by its event ID and verifies its warehouse and status. The collection command exits with an error if these checks fail. In the SC Management Portal, open **Interoperability → Configure → Production**. The `Packing.WeatherService` business service calls Open-Meteo over HTTPS and sends each observation to `Packing.WeatherOperation`. Open the message trace to inspect a delivery and the event log to investigate a failed poll. The next interval retries collection. The installer adds both hosts to the running or last-used SC production. On a fresh namespace without a previous production it starts its own auto-start production.
 
-Open **Analytics → User Portal → Packing Warehouse** in SC. The importable dashboard pairs each supplier's full-receipt rate with its order count and separates live and replay humidity peaks. Use **Open picks, holds and current alerts** to inspect the latest reading, issue status and eligible lot. To restore the packaged dashboard and both pivots from the SC terminal, run `do $system.Status.DisplayError(##class(Packing.Dashboard).%Process(1,1))` after installation. This replaces the three named BI library items with their packaged definitions.
+Open [Packing Warehouse](http://127.0.0.1:52773/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=Packing%20Warehouse.dashboard) or choose **Analytics → User Portal → Packing Warehouse** in SC. The importable dashboard pairs each supplier's full-receipt rate with its order count and separates live and replay humidity peaks. Use **Open picks, holds and current alerts** to inspect the latest reading, issue status and eligible lot. To restore the packaged dashboard and both pivots from the SC terminal, run `do $system.Status.DisplayError(##class(Packing.Dashboard).%Process(1,1))` after installation. This replaces the three named BI library items with their packaged definitions.
 
 During installation, Packing Desk adds the `PackingDeskRecent` index to the SCO customization class `SC.Data.Issue` and builds it for existing issues. This takes a table lock during the build. The desk reads current issue details directly from SCO, ordered by creation time and then UID, both descending.
 
@@ -72,5 +77,5 @@ Original application code is MIT licensed. The [official starter dataset](https:
 
 | Bonus Title | Proof | Added |
 |---|---|---|
-| Docker Container Usage | Launch the pinned SCO image and gateway with the [Compose configuration](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/compose.yaml) and [installer](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/install.sh), then run the Shortbread Tin pick above. | + |
-| Embedded Python | [Packing.API](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/Packing.API.cls) invokes [inventory and humidity logic](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/desk.py) in the SC namespace. The [API checks](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify.py) exercise both operations. | + |
+| Docker Container Usage | The [Compose configuration](https://github.com/wyg2103/holiday-rush-packing-desk/blob/fd8c2032781176a3e054f47518732ec4fce4bef3/compose.yaml) and [installer](https://github.com/wyg2103/holiday-rush-packing-desk/blob/fd8c2032781176a3e054f47518732ec4fce4bef3/install.sh) launch SCO and its gateway. The [clean-install run](https://github.com/wyg2103/holiday-rush-packing-desk/actions/runs/48542192528) installs this revision into an empty environment and verifies the Shortbread Tin pick in Chrome. | + |
+| Embedded Python | [Packing.API](https://github.com/wyg2103/holiday-rush-packing-desk/blob/fd8c2032781176a3e054f47518732ec4fce4bef3/Packing.API.cls) runs [Python](https://github.com/wyg2103/holiday-rush-packing-desk/blob/fd8c2032781176a3e054f47518732ec4fce4bef3/desk.py) inside the IRIS SC namespace to select eligible inventory and create native humidity issues. The [API checks](https://github.com/wyg2103/holiday-rush-packing-desk/blob/fd8c2032781176a3e054f47518732ec4fce4bef3/verify.py) and [end-to-end results](https://github.com/wyg2103/holiday-rush-packing-desk/actions/runs/48542192320) cover the 21-day cutoff and duplicate alerts. | + |
