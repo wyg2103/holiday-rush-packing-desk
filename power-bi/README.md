@@ -2,7 +2,7 @@
 
 **Which supplier should Sam call first?** Prairie Crunch has the lowest on-time PO rate, but Cocoa Ridge has the overdue line that could clear Monday’s 50-pack gap. Filter the inbound lines on page 1. On page 2, compare ten plans and find the orders that depend on the next pack passing inspection.
 
-This optional report uses the Packing Desk 1.2.0 demo in InterSystems Supply Chain Orchestrator (SCO), warehouse `LOC-WARE-001`, with the 11 December 2026 snapshot. The SCO dashboard works independently of Power BI.
+This optional report uses the Packing Desk demo from this checkout. It reads the 11 December 2026 snapshot for warehouse `LOC-WARE-001` in InterSystems Supply Chain Orchestrator (SCO). The SCO dashboard works without Power BI.
 
 ## Open and refresh on your computer
 

@@ -167,7 +167,7 @@ def plan_check(db, orders, data, folder):
 
 def main():
     if not Path("verify-plan.py").is_file():
-        raise SystemExit("Run from the installed Packing Desk 1.2.0 root.")
+        raise SystemExit("Run this check from the Packing Desk repository root, where verify-plan.py is located.")
     sys.path.insert(0, str(Path.cwd()))
     folder = Path(".packing-runtime/dataset")
     for line in Path("inputs.sha256").read_text(encoding="utf8").splitlines():
