@@ -51,7 +51,7 @@ def run():
             auth = base64.b64encode(("SuperUser:"+os.environ["PACKING_PASSWORD"]).encode()).decode()
             command(base + "/goog/cdp/execute", {"cmd":"Network.enable","params":{}})
             command(base + "/goog/cdp/execute", {"cmd":"Network.setExtraHTTPHeaders",
-                    "params":{"headers":{"Authorization":"Basic "+auth}}})
+                    "params":{"headers":{"Authorization":"Basic "+auth, "Accept-Language":"en-US,en;q=0.9"}}})
             def cdp(cmd, **params):
                 return command(base + "/goog/cdp/execute", {"cmd":cmd, "params":params})
 
@@ -85,6 +85,7 @@ def run():
                         out.write(base64.b64decode(command(base + "/screenshot")))
 
             fixtures = os.environ.get("PACKING_CI_FIXTURES") == "1"
+            cdp("Emulation.setLocaleOverride", locale="en-US")
             size(1440, 960)
             command(base + "/url", {"url":BASE + "/packing/"})
             stock = ("el('day').value === '2026-12-14' && el('ready').textContent === '117' && "
@@ -221,9 +222,51 @@ def run():
                 check("el('weather').innerText.includes('83%') || el('replay').innerText.includes('83%')")
                 check("el('pollChart').children.length === 5 && el('pollTotals').textContent.includes('total poll')")
             shot('humidity')
+            check("!performance.getEntriesByType('resource').some(r => r.name.endsWith('/packing/interfaces'))")
+            click('#collector a[href="#interfaces"]')
+            check("!document.querySelector('[data-view=interfaces]').hidden && !el('traffic').hidden")
+            check("el('targets').rows.length > 0 && el('scope').textContent === 'All targets' && "
+                  "el('errorTotals').textContent.includes('flagged')")
+            click('#targets button')
+            check("document.querySelector('#targets button').getAttribute('aria-pressed') === 'true' && "
+                  "el('scope').textContent === document.querySelector('#targets button').textContent")
+            click('#allTargets')
+            check("el('allTargets').getAttribute('aria-pressed') === 'true'")
+            shot('interfaces')
+            cdp("Network.setBlockedURLs", urls=["*/packing/interfaces"])
+            click('#reloadTraffic')
+            check("el('traffic').hidden && el('trafficStatus').innerText.includes('unavailable') && "
+                  "el('ready').innerText === '117'")
+            cdp("Network.setBlockedURLs", urls=[])
+            click('#reloadTraffic')
+            check("!el('traffic').hidden")
+            script("renderTraffic({targets:[],limit:1000})")
+            check("el('traffic').hidden && el('trafficStatus').innerText.includes('No SC requests')")
+            if fixtures:
+                import runpy
+                example = runpy.run_path("verify-native.py")["check_message_errors"]()
+                script("renderTraffic(" + json.dumps(example) + "); "
+                       "text('trafficStatus','Isolated SC test · 7 sample requests and 3 replies · all test headers rolled back.')")
+                check("el('errorTotals').textContent === '4 of 7 flagged · 57.1%' && "
+                      "el('errorCodes').children.length === 4 && el('errorCodes').innerText.includes('2 · 50.0%') && "
+                      "el('errorCodes').innerText.includes('Unclassified')")
+                size(1440, 1080)
+                shot('interface-errors')
+                click('#targets button')
+                check("el('scope').textContent === 'Example.Weather' && "
+                      "el('errorTotals').textContent === '2 of 3 flagged · 66.7%' && "
+                      "el('errorCodes').innerText.includes('Code 5001') && !el('errorCodes').innerText.includes('5002')")
+                size(390, 844)
+                check("document.documentElement.scrollWidth <= innerWidth && el('errorCodes').innerText.includes('100.0%')")
+                shot('interface-errors-mobile')
+            click('#reloadTraffic')
+            check("!el('traffic').hidden")
             size(390, 844)
-            for name in ('inventory', 'suppliers', 'humidity', 'dispatch'):
+            for name in ('inventory', 'suppliers', 'humidity', 'interfaces', 'dispatch'):
                 view(name)
+                if name == 'interfaces':
+                    check("!el('traffic').hidden && document.documentElement.scrollWidth <= innerWidth")
+                    shot('interfaces-mobile')
             shot('mobile')
             change_day('2026-12-23')
             check("el('ready').textContent === '150'")
@@ -258,7 +301,7 @@ def run():
             cdp("Network.setBlockedURLs", urls=[])
             click('#refresh')
             check(stock + " && document.querySelectorAll('#supplierRows meter').length === 6")
-            print("Chrome verified dispatch, FEFO, supplier, issue, rapid change, failure recovery and mobile views.")
+            print("Chrome verified dispatch, FEFO, supplier, issue, interface errors, rapid change, failure recovery and mobile views.")
             dashboard = script("return el('nativeLink').href")
             assert dashboard.startswith(BASE + "/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?")
             command(base + "/url", {"url":dashboard})
@@ -279,6 +322,10 @@ def run():
                          "[...document.querySelectorAll('iframe,frame')].some(f => f.contentDocument?.body?.innerText.includes('Open-Meteo'))")
             shot('native')
             print("Native dashboard viewer rendered all four pivots.")
+            command(base + "/url", {"url":BASE + "/packing/#interfaces"})
+            check("!document.querySelector('[data-view=interfaces]').hidden && !el('traffic').hidden && "
+                  "el('targets').rows.length > 0 && el('ready').innerText === '117'")
+            print("The native widget destination also works as a direct link.")
         finally:
             if 'base' in locals():
                 close = urllib.request.Request(endpoint+base,method="DELETE")

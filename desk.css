@@ -156,6 +156,23 @@ td:first-child {min-width:184px}
 #pollChart .scale {margin:0; background:var(--faint)}
 #pollChart i {background:#c65b34}
 #pollChart strong {text-align:right; min-width:30px}
+#traffic {margin:18px 0; align-items:start; overflow-wrap:anywhere}
+#traffic>div {min-width:0}
+#traffic h3 {margin:6px 0 12px; font-size:18px; letter-spacing:-.02em}
+#traffic .bar {margin-bottom:8px}
+#traffic .scroll,#errorCodes {max-height:345px; overflow:auto}
+#traffic th {position:sticky; top:0}
+#traffic :is(th,td):not(:first-child) {text-align:right; min-width:auto}
+#traffic td:first-child {min-width:0; width:55%}
+#traffic button {color:var(--teal); font-size:13px; padding:5px 9px}
+#targets button {background:none; text-align:left; border:none; padding:0; overflow-wrap:anywhere}
+#targets button:hover {text-decoration:underline}
+#targets tr:has([aria-pressed=true]),#allTargets[aria-pressed=true] {background:#e2f5ea}
+#traffic .breakdown {background:var(--faint); border-radius:10px; padding:20px}
+#errorCodes .scale {margin:5px 0; height:8px; background:#dbe6df}
+#errorCodes i {background:var(--warm)}
+#errorCodes section {margin-top:14px}
+#errorAction {font-size:14px; margin-top:16px}
 #openIssues {max-height:365px; overflow:auto}
 .issue {padding:12px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; font-size:14px}
 .issue a {font-size:13px}
@@ -204,6 +221,10 @@ footer {border-top:1px solid #cbd9d0; padding:20px 0 34px; color:var(--dim); fon
   .switch button {padding:6px 9px}
   .order summary,.panel {overflow-wrap:anywhere}
   #pollChart>div {grid-template-columns:94px 1fr auto; gap:7px}
+  #traffic .breakdown {padding:14px}
+  #traffic .scroll {font-size:13px}
+  #traffic :is(th,td) {padding:10px 5px}
+  #traffic td:first-child {width:auto}
   #cases button {font-size:14px}
   #line {min-width:0}
   .queue-search input {width:100%}

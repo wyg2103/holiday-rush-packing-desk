@@ -48,16 +48,18 @@ async function nativeValue(name) {
   return Number(value);
 }
 
+let trafficVersion = 0;
 function showView() {
   const key = location.hash.slice(1);
-  const view = ['inventory','suppliers','humidity'].includes(key) ? key : 'dispatch';
+  const view = ['inventory','suppliers','humidity','interfaces'].includes(key) ? key : 'dispatch';
   for (const section of document.querySelectorAll('[data-view]')) section.hidden = section.dataset.view !== view;
   for (const a of document.querySelectorAll('nav a')) {
     if (a.hash === '#' + view) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
   text('title', {dispatch:'Dispatch plan', inventory:'Inventory & picking',
-                 suppliers:'Supplier history',humidity:'Humidity watch'}[view]);
+                 suppliers:'Supplier history',humidity:'Humidity watch',interfaces:'Production messages'}[view]);
+  if (view === 'interfaces') refreshTraffic();
   if (baseline) renderReadiness();
   window.scrollTo(0, 0);
 }
@@ -606,6 +608,91 @@ function renderCollector(c) {
   }
 }
 
+function renderTraffic(report) {
+  const label = host => host.name || 'Unassigned';
+  const rate = (part, total) => (100 * part / total).toFixed(1) + '%';
+  const hosts = report.targets.map(host => ({
+    ...host, flagged:host.errors.reduce((n, group) => n + group.count, 0)
+  })).sort((a,b) => b.flagged - a.flagged || b.requests - a.requests || a.name.localeCompare(b.name));
+  const rows = el('targets');
+  const all = el('allTargets');
+  rows.replaceChildren();
+  text('trafficStatus', hosts.length
+    ? 'Up to the latest ' + fmt(report.limit) + ' SC requests, across all targets. Select a target to filter. The ship date does not change this sample.'
+    : 'No SC requests recorded yet. Check the production in SC and refresh messages.');
+  el('traffic').hidden = !hosts.length;
+  if (!hosts.length) return;
+
+  function select(selected) {
+    all.setAttribute('aria-pressed', String(!selected));
+    const byCode = new Map();
+    let flagged = 0, total = 0, weatherErrors = false;
+    for (const host of hosts) {
+      host.button.setAttribute('aria-pressed', String(host === selected));
+      if (selected && selected !== host) continue;
+      total += host.requests;
+      flagged += host.flagged;
+      if (host.name === 'Packing.WeatherOperation' && host.flagged) weatherErrors = true;
+      for (const error of host.errors) {
+        const group = byCode.get(error.code) || {code:error.code, count:0, latest:0};
+        group.count += error.count;
+        if (error.latestRequestId > group.latest) {
+          group.latest = error.latestRequestId;
+          group.target = label(host);
+        }
+        byCode.set(error.code, group);
+      }
+    }
+    text('scope', selected ? label(selected) : 'All targets');
+    text('errorTotals', fmt(flagged) + ' of ' + fmt(total) + ' flagged · ' + rate(flagged,total));
+    const chart = el('errorCodes');
+    chart.replaceChildren();
+    if (!flagged) {
+      text('errorAction', 'No errors flagged here. A failed weather download can stop before a message is sent. Check the last automatic reading before relying on it.');
+      return;
+    }
+    chart.append(node('small','First error code · share of flagged requests'));
+    for (const group of [...byCode.values()].sort((a,b) => b.count - a.count || b.latest - a.latest)) {
+      const item = node('section');
+      const heading = node('div',undefined,'bar');
+      heading.append(node('strong',group.code === 'Unclassified' ? group.code : 'Code ' + group.code),
+        node('span',fmt(group.count) + ' · ' + rate(group.count,flagged)));
+      const scale = node('div',undefined,'scale');
+      const bar = node('i');
+      bar.style.width = 100 * group.count / flagged + '%';
+      scale.append(bar);
+      item.append(heading, scale, node('small','Latest request #' + group.latest + ' · ' + group.target));
+      chart.append(item);
+    }
+    text('errorAction', (weatherErrors ? 'Check indoor humidity at receiving now. ' : '') +
+      'Give the target and request ID to the SC operator. Review the leading code in Message Viewer before retrying.');
+  }
+
+  for (const host of hosts) {
+    host.button = node('button', label(host));
+    host.button.onclick = () => select(host);
+    tableRow(rows, [host.button,fmt(host.requests),fmt(host.flagged),rate(host.flagged,host.requests)]);
+  }
+  all.onclick = () => select(null);
+  select(null);
+}
+
+async function refreshTraffic() {
+  const version = ++trafficVersion;
+  el('traffic').hidden = true;
+  text('trafficStatus','Reading SC message headers…');
+  try {
+    const report = await read('interfaces');
+    if (version === trafficVersion) renderTraffic(report);
+  } catch {
+    if (version !== trafficVersion) return;
+    el('traffic').hidden = true;
+    text('trafficStatus','Message counts unavailable. Refresh messages or check the SC production.');
+  }
+}
+
+el('reloadTraffic').addEventListener('click',refreshTraffic);
+
 function renderReadings(data) {
   renderCollector(data.collector);
   const live = data.weather?.source === 'Open-Meteo';
@@ -797,5 +884,8 @@ async function load() {
 el('pick').addEventListener('submit',pick);
 el('item').addEventListener('change',() => pick());
 el('day').addEventListener('change',() => loadDay());
-el('refresh').addEventListener('click',load);
+el('refresh').addEventListener('click',() => {
+  if (location.hash === '#interfaces') refreshTraffic();
+  load();
+});
 load();

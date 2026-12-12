@@ -33,7 +33,8 @@ XData Contents [ XMLNamespace = "http://www.intersystems.com/deepsee/library" ]
       <control name="History" action="newWindow" targetProperty="/packing/#suppliers" location="widget" type="auto" label="Compare split deliveries and missing units"/>
     </widget>
     <widget name="Humidity" type="pivot" subtype="pivot" title="Inspect receiving doors at 75% outdoor RH" dataSource="Packing Humidity.pivot" homeRowL="2" homeColL="3" rowSpanL="2" colSpanL="3" showToolbar="true">
-      <control name="PackingDesk" action="newWindow" targetProperty="/packing/#humidity" location="widget" type="auto" label="Check live RH and issues • Open-Meteo (CC BY 4.0)"/>
+      <control name="PackingDesk" action="newWindow" targetProperty="/packing/#humidity" location="widget" type="auto" label="RH and issues • Open-Meteo (CC BY 4.0)"/>
+      <control name="Interfaces" action="newWindow" targetProperty="/packing/#interfaces" location="widget" type="auto" label="Message errors"/>
     </widget>
   </dashboard>
 </items>

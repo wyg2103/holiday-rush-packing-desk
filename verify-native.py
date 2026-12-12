@@ -109,6 +109,7 @@ def check_dashboard(live_peak):
                "Suppliers": "/packing/#suppliers", "Humidity": "/packing/#humidity"}
     for name, url in targets.items():
         assert any(control["targetProperty"] == url for control in widgets[name]["controls"])
+    assert any(control["targetProperty"] == "/packing/#interfaces" for control in widgets["Humidity"]["controls"])
     brief = request("/packing/brief")
     expected = {s["code"]: [100*s["onTime"]/s["due"], s["due"]] for s in brief["suppliers"]}
     assert min(expected, key=lambda code: expected[code][0]) == "SUP-0005"
@@ -191,6 +192,63 @@ def check_poll_errors():
     print("Automatic error counters and separate manual/replay traffic verified with a rolled-back SC transaction.")
 
 
+def check_message_errors():
+    """Read back real Ens.MessageHeader objects inside a disposable, rolled-back transaction."""
+    if os.environ.get("PACKING_CI_FIXTURES") != "1":
+        raise RuntimeError("Message fixtures require an isolated installation")
+    commands = ["tstart"]
+    def header(name, target, code=None, reply_to=None):
+        source = "Example.Service"
+        if reply_to:
+            source, target = target, source
+        fields = [f'{name}.Type={2 if reply_to else 1}', f'{name}.Status={8 if code is not None else 9}',
+                  f'{name}.SourceConfigName="{source}"', f'{name}.TargetConfigName="{target}"']
+        if code is not None:
+            fields.append(f'{name}.IsError=1')
+            if code:
+                fields.append(f'{name}.ErrorStatus=$system.Status.Error({code},"Private test detail")')
+        if reply_to:
+            fields.append(f'{name}.CorrespondingMessageId={reply_to}.%Id()')
+        commands.append(f'set {name}=##class(Ens.MessageHeader).%New(),' + ",".join(fields))
+        commands.append(f'set sc={name}.%Save() if sc=1 write !,"SAVED|{name}|",{name}.%Id(),!')
+        if reply_to:
+            commands.append(f'set {reply_to}.CorrespondingMessageId={name}.%Id(),sc={reply_to}.%Save() '
+                            'if sc\'=1 write !,"LINK_FAILED",!')
+
+    header("a", "Example.Weather")
+    header("b", "Example.Weather", 5001)
+    header("br", "Example.Weather", 5002, "b")
+    header("c", "Example.Weather")
+    header("cr", "Example.Weather", 5001, "c")
+    header("d", "Example.Receipts", 5002)
+    header("e", "Example.Receipts")
+    header("er", "Example.Receipts", reply_to="e")
+    header("f", "Example.Receipts")
+    header("g", "Example.Unknown", 0)
+    commands.extend([
+        'set snap=##class(Packing.API).MessageSummary() write !,"MESSAGES|",snap.%ToJSON(),!',
+        'trollback',
+        'set r=##class(%SQL.Statement).%ExecDirect(,"SELECT COUNT(*) FROM Ens.MessageHeader '
+        'WHERE SourceConfigName LIKE \'Example.%\' OR TargetConfigName LIKE \'Example.%\'")',
+        'if r.%Next() write !,"REMAINING|",r.%GetData(1),!'
+    ])
+    lines = session("\n".join(commands))
+    assert "REMAINING|0" in lines and "LINK_FAILED" not in lines, "Test headers must roll back"
+    ids = {key:int(value) for _,key,value in (line.split("|") for line in lines if line.startswith("SAVED|"))}
+    assert len(ids) == 10
+    report, = [json.loads(line.partition("|")[2]) for line in lines if line.startswith("MESSAGES|")]
+    assert report["limit"] == 1000 and "Private test detail" not in json.dumps(report)
+    hosts = {t["name"]: t for t in report["targets"] if t["name"].startswith("Example.")}
+    assert set(hosts) == {"Example.Weather", "Example.Receipts", "Example.Unknown"}
+    for name, count, code, errors, last in [
+            ("Example.Weather", 3, "5001", 2, "c"), ("Example.Receipts", 3, "5002", 1, "d"),
+            ("Example.Unknown", 1, "Unclassified", 1, "g")]:
+        assert hosts[name] == dict(name=name, requests=count, errors=[
+            dict(code=code, count=errors, latestRequestId=ids[last])]), hosts[name]
+    print("Seven requests and three replies gave four flagged requests. All ten test headers rolled back.")
+    return dict(limit=report["limit"], targets=list(hosts.values()))
+
+
 def check_collector(deferred):
     def receipt():
         lines = session('write !,"RECEIPT|",$get(^PackingDesk("lastAutomaticReceipt")),!')
@@ -221,6 +279,13 @@ def check_collector(deferred):
     saved = json.loads(receipt())
     assert c["receipt"] == saved and c["successes"] > 0 and c["failed"] == sum(c["errors"].values())
     assert c["attempts"] == c["successes"] + c["failed"]
+    summary = request("/packing/interfaces")
+    assert summary["limit"] == 1000 and 0 < sum(t["requests"] for t in summary["targets"]) <= 1000
+    assert any(t["name"] == "Packing.WeatherOperation" for t in summary["targets"])
+    for target in summary["targets"]:
+        assert set(target) == {"name", "requests", "errors"}
+        assert 0 <= sum(e["count"] for e in target["errors"]) <= target["requests"]
+        assert all(set(e) == {"code", "count", "latestRequestId"} for e in target["errors"])
     assert saved["source"] == "Open-Meteo" and 0 <= saved["rh"] <= 100
     age = datetime.now(timezone.utc) - datetime.fromisoformat(saved["time"]).replace(tzinfo=timezone.utc)
     assert -900 <= age.total_seconds() < 1800

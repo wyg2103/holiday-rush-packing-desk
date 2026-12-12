@@ -12,7 +12,7 @@
 
 Use Bash on Linux or in Ubuntu on WSL 2, with Git, curl, sha256sum, Python 3.10+, Docker Engine and the Docker Compose plugin with `--wait` support. Use a dedicated local demo environment. Outbound HTTPS is needed for the InterSystems images, the pinned GitHub inputs and [Open-Meteo](https://open-meteo.com/). No API key or Python package installation is required.
 
-1. Clone the published project. To review a candidate before release, add `--branch verify-packing-regressions` immediately after `git clone`. If you already have the 1.2.0 files, start in the project root at step 2.
+1. Clone the published project. Use the [same commands on GitHub](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/README.md#start-from-a-clean-clone) if you need a plain copy. Run the scripts from the project root.
 
    ```bash
    git clone https://github.com/wyg2103/holiday-rush-packing-desk.git
@@ -32,7 +32,7 @@ Use Bash on Linux or in Ubuntu on WSL 2, with Git, curl, sha256sum, Python 3.10+
 
 3. Wait for `Packing Desk is ready`. Open [Packing Desk](http://127.0.0.1:52773/packing/) and sign in as `SuperUser` with the password you chose. Select **SCO Analytics** to open [Packing Warehouse](http://127.0.0.1:52773/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=Packing%20Warehouse.dashboard) in the native IRIS BI viewer. Sign in again if prompted.
 
-The [installer](install.sh) checks 13 CSV files and two gateway files against the [pinned SHA-256 hashes](inputs.sha256), reuses matching copies, starts SCO Community Edition `2026.1-1.7.3` and binds its gateway to loopback. The installer waits for the first SC start and performs one clean restart of the demo SCO. This lets the image finish journal recovery and refreshes Embedded Python on upgrades. In namespace `SC` it imports the data, adds REST routes, builds four cubes, imports four saved pivots and their dashboard, starts the weather integration and registers nine native Business KPIs. The replay adds a clearly labeled 83% example so you can inspect a real SCO issue even in dry weather.
+The [installer](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/install.sh) checks 13 CSV files and two gateway files against the [pinned SHA-256 hashes](inputs.sha256), reuses matching copies, starts SCO Community Edition `2026.1-1.7.3` and binds its gateway to loopback. The installer waits for the first SC start and performs one clean restart of the demo SCO. This lets the image finish journal recovery and refreshes Embedded Python on upgrades. In namespace `SC` it imports the data, adds REST routes, builds four cubes, imports four saved pivots and their dashboard, starts the weather integration and registers nine native Business KPIs. The replay adds a clearly labeled 83% example so you can inspect a real SCO issue even in dry weather.
 
 ## A Monday shift in two minutes
 
@@ -98,7 +98,21 @@ The selector lists in-transit lines for short items with a commitment on or befo
 | Invalid data | Check coordinates, UTC timestamps, units and conflicting observations. |
 | SCO processing | Inspect the SC production event log, writes and cube synchronization. |
 
-On a fresh connected installation, compare the chart with `collector` in [readings](http://127.0.0.1:52773/packing/readings). Replaying the demo does not increment the scheduled counter. In this [real recovery example](docs/collector.png) one of two automatic polls failed. Network accounted for the entire failure count. A successful poll after restarting the service restored the current reading and kept the earlier error visible. The [isolated native test](verify-native.py) records five failures inside an SC transaction, checks the two network failures and one each of the other causes, then rolls everything back. It never adds synthetic errors to the working dashboard.
+On a fresh connected installation, compare the chart with `collector` in [readings](http://127.0.0.1:52773/packing/readings). Replaying the demo does not increment the scheduled counter. In this [real recovery example](docs/collector.png) one of two automatic polls failed. Network accounted for the entire failure count. A successful poll after restarting the service restored the current reading and kept the earlier error visible. The [isolated native test](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-native.py) records five failures inside an SC transaction, checks the two network failures and one each of the other causes, then rolls everything back. It never adds synthetic errors to the working dashboard.
+
+### Find repeated errors across the SC production
+
+Open [Interfaces](http://127.0.0.1:52773/packing/#interfaces) in Packing Desk or choose **Message errors** on the native Humidity widget. This view addresses [DPI-I-772](https://ideas.intersystems.com/ideas/DPI-I-772) across production targets, including business processes and operations.
+
+1. Select **All targets** to find the most frequent error code. Select a target to see its share of requests with an error flag and how those errors split by code. Use **Refresh messages** for a new sample.
+2. Give the target and latest request ID to the SC operator for lookup in Message Viewer. If **Packing.WeatherOperation** has errors, check indoor humidity at receiving and inspect unsealed cases. Check **Humidity → Automatic collection** as well. A network failure before a message is sent appears only in the poll counters.
+3. Compare the chart with [the read-only summary](http://127.0.0.1:52773/packing/interfaces). A clean install can have no flagged requests. An empty history and a failed read have separate messages.
+
+The [query](Packing.API.cls) takes the latest 1,000 retained requests by descending ID from [SC message headers](https://docs.intersystems.com/irislatest/csp/docbook/DocBook.UI.Page.cls?KEY=EMONITOR_message). A request counts once if either it or its linked reply has `IsError` set. The first request error code takes precedence over the first reply code. A missing code appears as **Unclassified**. The rate uses all sampled requests for the selection, including those still in flight. Bar percentages use only flagged requests. The summary omits message bodies and error text. It runs separately from the shift brief.
+
+**Worked example from an isolated SC transaction.** The [browser check](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-browser.py) uses the [native test](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-native.py) on a disposable database. Seven requests and three replies produce four flagged requests (57.1%). One request and reply both carry errors. Another request has an error only on its reply. Code 5001 accounts for two of the four flags. Select **Example.Weather** in the test to see two of its three requests flagged. The test rolls back all ten headers before rendering the saved result. Live views never include these examples.
+
+![Isolated SC test showing the counts for three targets and the two requests with code 5001](docs/interface-errors.png)
 
 ## Verify on your installation
 
@@ -129,6 +143,7 @@ Expect lot `37cc8de1-a77f-4486-a07b-b07cfdb335d2`, 670 available and 22 days rem
 | `/packing/plan?shipDate=2026-12-29&scenario=line:b78908ef-5515-4f50-949d-a0eedda86a21-10:460` | 114 ready. Use `line:<shipment-line-ID>:<whole units>` up to that line’s quantity. |
 | `/packing/holds/PART006` | At the Friday snapshot, three lots totaling 2,849 units. |
 | `/packing/readings` | Live and replay timestamps, age, stale flag, recent issues and automatic poll statistics. |
+| `/packing/interfaces` | SC request counts by target, grouped error codes and the latest request ID in each group. |
 | `/packing/alerts` | Unresolved live issues. Pass `after=<next>` to continue or `source=replay` for demo issues. |
 | `/api/SC/scbi/v1/kpi/values/PackingOTDSUP0005` | About 55.78%. A missing KPI is marked unavailable and suspends the historical ranking. |
 | `/api/SC/scdata/v1/issues/PACK-RH-DEMO-202612111200` | Warehouse and current status of the 83% example. |
@@ -150,13 +165,13 @@ The application and original QA scenarios are [MIT licensed](LICENSE). The [star
 
 | Bonus Title | Proof | Added |
 | --- | --- | :---: |
-| Build Your Own Dataset | [Original QA lots](receiving-scenarios.csv) are [matched to a real shipment](prepare.py) and drive the [five independently checked outcomes](verify-plan.py). Select **+49**, **+50** and **Test short date** to reproduce the change. | + |
+| Build Your Own Dataset | [Original QA lots](receiving-scenarios.csv) are [matched to a real shipment](prepare.py) and drive the [five independently checked outcomes](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-plan.py). Select **+49**, **+50** and **Test short date** to reproduce the change. | + |
 | Business Intelligence Visualization | [Open and refresh the Power BI report](power-bi/README.md) through the [read-only SCO adapter](power-bi/serve_sco.py). Compare Prairie Crunch and Cocoa Ridge to find overdue line 30. Switch plans 03 → 04 → 05 to see why order `071ff5a0` changes twice. [Verify all ten plans](power-bi/verify_report.py). | + |
 | Embedded Python | [Packing.API.Dispatch and Seed](Packing.API.cls) run [inventory queries](desk.py) and [order allocation](planning.py) inside IRIS. Compare [the stock plan](http://127.0.0.1:52773/packing/plan) with [the 50-unit preview](http://127.0.0.1:52773/packing/plan?scenario=bridge). | + |
-| Docker Container Usage | [Compose](compose.yaml) and [install.sh](install.sh) start SCO and the gateway. Follow the clean-clone steps above, then [check the Shortbread Tin pick](http://127.0.0.1:52773/packing/#inventory). | + |
+| Docker Container Usage | [Compose](compose.yaml) and [the installer](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/install.sh) start SCO and the gateway. Follow the clean-clone steps above, then [check the Shortbread Tin pick](http://127.0.0.1:52773/packing/#inventory). | + |
 | IPM Package Deployment | | |
 | Online Demo | | |
-| Implement an InterSystems Community Idea | [DPI-I-772](https://ideas.intersystems.com/ideas/DPI-I-772) · [SCO production outcomes](Packing.WeatherService.cls), [counts by cause](desk.py), [dashboard](http://127.0.0.1:52773/packing/#humidity), [failure and recovery screenshot](docs/collector.png) and [transactional proof](verify-native.py). Check **Automatic collection** before relying on a dry reading. | + |
+| Implement an InterSystems Community Idea | [DPI-I-772](https://ideas.intersystems.com/ideas/DPI-I-772) · Filter [SC requests by target and error code](http://127.0.0.1:52773/packing/#interfaces). See [four flagged requests out of seven](docs/interface-errors.png), the [native query](Packing.API.cls) and the [transactional proof](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-native.py). Check [weather failures before sending](docs/collector.png) and the [last automatic reading](http://127.0.0.1:52773/packing/#humidity) before releasing exposed goods. | + |
 | Find a Bug in Supply Chain Orchestrator | | |
 | Complete the Survey | Submitted the [SCO participant questionnaire](https://forms.cloud.microsoft/r/AGuRKF5Jpn) on 12 December 2026 with the [Open Exchange entry](https://openexchange.intersystems.com/package/Holiday-Rush-Packing-Desk) as the project link. | + |
 | First Article on Developer Community | | |

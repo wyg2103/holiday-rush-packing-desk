@@ -30,6 +30,7 @@
       <a href="#inventory">Inventory</a>
       <a href="#suppliers">Suppliers</a>
       <a href="#humidity">Humidity <span id="openBadge" hidden></span></a>
+      <a href="#interfaces">Interfaces</a>
     </nav>
     <a id="nativeLink" href="/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=Packing%20Warehouse.dashboard"
        target="_blank" rel="noopener">SCO Analytics <svg><use href="#external"/></svg></a>
@@ -191,6 +192,7 @@
           <strong id="pollTotals"></strong>
           <p id="pollTimes"></p>
           <small>Automatic attempts only. A manual reading or demo replay cannot clear a collection failure.</small>
+          <a href="#interfaces">Check SC message errors by target <svg><use href="#arrow"/></svg></a>
         </div>
         <div id="pollChart" aria-label="Failed automatic polls by cause"></div>
       </div>
@@ -201,9 +203,43 @@
       <div id="issues"></div>
     </article>
   </section>
+  <section data-view="interfaces" hidden aria-label="SC production messages">
+    <article class="panel">
+      <div class="bar">
+        <div>
+          <span class="kicker">SC production · message headers</span>
+          <h2>Which request errors repeat?</h2>
+        </div>
+        <button id="reloadTraffic" type="button">Refresh messages</button>
+      </div>
+      <p class="muted" id="trafficStatus" role="status"></p>
+      <div class="focus" id="traffic" hidden>
+        <div>
+          <div class="bar">
+            <h3>Requests by target</h3>
+            <button type="button" id="allTargets">All targets</button>
+          </div>
+          <div class="scroll">
+            <table aria-label="Select a production target to inspect its errors">
+              <thead><tr><th>Target</th><th>Requests</th><th>Flagged</th><th>Rate</th></tr></thead>
+              <tbody id="targets"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="breakdown">
+          <span class="kicker" id="scope"></span>
+          <h3 id="errorTotals" aria-live="polite"></h3>
+          <div id="errorCodes" aria-label="Share of flagged requests by first error code"></div>
+          <p id="errorAction"></p>
+        </div>
+      </div>
+      <p class="muted">Each request counts once, even when its reply also reports an error. An unflagged request may still be in progress.</p>
+      <a href="#humidity">Check the last automatic reading and open issues <svg><use href="#arrow"/></svg></a>
+    </article>
+  </section>
 </main>
 <footer class="wrap">
-  <span>Packing Desk 1.2.0 &nbsp; · &nbsp; InterSystems Supply Chain Orchestrator</span>
+  <span>Packing Desk &nbsp; · &nbsp; InterSystems Supply Chain Orchestrator</span>
   <span>Weather by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> ·
     <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></span>
 </footer>
