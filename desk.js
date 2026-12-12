@@ -2,6 +2,9 @@
 
 const el = id => document.getElementById(id);
 const fmt = n => n.toLocaleString('en-US');
+const dollars = new Intl.NumberFormat('en-US', {style:'currency', currency:'USD'});
+const money = cents => dollars.format(cents / 100);
+const signed = value => (value > 0 ? '+' : '') + value;
 const dayLabel = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-US',
   {timeZone:'UTC', day:'numeric', month:'short', year:'numeric'});
 const text = (id, value) => { el(id).textContent = value; };
@@ -55,7 +58,7 @@ function showView() {
   }
   text('title', {dispatch:'Dispatch plan', inventory:'Inventory & picking',
                  suppliers:'Supplier history',humidity:'Humidity watch'}[view]);
-  if (current) renderReadiness();
+  if (baseline) renderReadiness();
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', showView);
@@ -64,22 +67,30 @@ showView();
 let filter = 'waiting', page = 0;
 const pageSize = 8;
 
+const inboundLines = m => [...m.inbound, ...m.alternatives];
+
 function inboundEvidence(shipments) {
   const list = node('div');
-  if (!shipments.length) list.append(node('p', 'No overdue shipment recorded for this part.'));
   for (const r of shipments) {
     const block = node('div', undefined, 'evidence-row');
-    block.append(node('strong', r.name + ' · ' + r.supplier),
-      node('p', fmt(r.units) + ' units in transit · Committed ' + dayLabel(r.committed)),
-      node('p', 'PO ' + r.po), node('p', 'Shipment ' + r.shipment));
+    block.append(node('strong', r.name + ' · ' + r.supplier + (r.overdue ? ' · overdue at snapshot' : ' · confirm arrival')),
+      node('p', fmt(r.units) + ' × ' + r.item + ' of ' + fmt(r.shipmentUnits) + ' units on shipment'),
+      node('p', 'Committed ' + dayLabel(r.committed) + (r.eta ? ' · Reported ETA ' + dayLabel(r.eta) : '')),
+      node('p', 'PO ' + r.po), node('p', 'Shipment line ' + r.line));
     list.append(block);
   }
   return list;
 }
 
+function nextLines(plan) {
+  const gap = plan?.materials.find(m => m.gap > 0);
+  // A simulated delivery is already at the dock. Its held units are not a second delivery.
+  return gap ? inboundLines(gap).filter(r => r.line !== plan.cases[plan.scenario]?.line) : [];
+}
+
 function showTrackRecord() {
   const link = el('trackRecord');
-  const inbound = current?.materials.find(m => m.gap > 0)?.inbound[0];
+  const inbound = nextLines(current)[0];
   link.hidden = !inbound;
   if (!inbound) return;
   const stats = supplierStats?.find(s => s.code === inbound.supplier);
@@ -91,19 +102,26 @@ function showTrackRecord() {
 
 function renderDecision(plan) {
   const gap = plan.materials.find(m => m.gap > 0);
-  const part = gap || baseline.materials[0];
-  const shipment = gap?.inbound[0];
+  const simulated = plan.cases[plan.scenario];
+  const part = gap || simulated || baseline.materials[0];
+  const lines = nextLines(plan);
+  const shipment = lines[0];
   const count = plan.waiting;
   text('waiting', count ? fmt(count) + (count === 1 ? ' order waiting' : ' orders waiting') : 'No orders waiting');
   el('waiting').classList.toggle('ok', count === 0);
-  text('priority', shipment ? 'First call' : gap ? 'Material shortfall' : 'Allocation check');
+  text('waitingValue', money(plan.waitingCents));
+  text('balanceNote', 'waiting · ' + money(plan.totalCents) + ' unshipped' + (simulated ? ' · preview' : ''));
+  text('priority', shipment ? (simulated ? 'Next call in preview' : 'First call') : gap ? 'Material shortfall' : 'Allocation check');
   text('priorityTitle', shipment ? 'Call ' + shipment.name : gap ? 'Source ' + gap.name :
     plan.total ? (plan.scenario === 'stock' ? 'All orders covered' : 'All orders covered in this preview') : 'No orders due');
   const shortage = plan.materials.filter(m => m.gap > 0);
   let message = plan.total ? 'Every due order has enough eligible material.' : 'Select a later ship date.';
   if (gap) {
     message = 'Need ' + fmt(gap.gap) + ' more ' + gap.name + '. ';
-    if (shipment) message += fmt(shipment.units) + ' units were promised by ' + dayLabel(shipment.committed) + ' and have no receipt. ';
+    if (shipment) {
+      message += 'No receipt for the ' + fmt(shipment.units) + ' units ' +
+        (shipment.overdue ? 'promised by ' : 'due by ') + dayLabel(shipment.committed) + '. ';
+    } else message += 'No other line is promised by dispatch. ';
     if (shortage.length > 1) message += shortage.length + ' materials are short. Review all material gaps below.';
     else message += 'Confirm availability before packing.';
   } else if (plan.scenario !== 'stock') {
@@ -122,17 +140,20 @@ function renderDecision(plan) {
     el('supply').append(node('span', fmt(m.demand) + ' required · ' + m.item));
   }
   el('evidence').hidden = !shipment;
-  el('inbound').replaceChildren(inboundEvidence(gap?.inbound || []));
+  el('inbound').replaceChildren(inboundEvidence(lines));
+  el('evidence').querySelector('summary').textContent =
+    'View ' + lines.length + (lines.length === 1 ? ' inbound line' : ' inbound lines') + ' & purchase orders';
 }
 
 function renderMaterials(plan) {
   const table = node('table');
-  tableRow(table, ['Component','Demand','On hand','Preview +','Gap','Overdue inbound at snapshot'], 'th');
+  tableRow(table, ['Component','Demand','On hand','Preview +','Gap','Inbound by dispatch'], 'th');
   for (const m of plan.materials) {
     const cell = node('div', '—');
-    if (m.inbound.length) {
+    const lines = inboundLines(m);
+    if (lines.length) {
       const details = node('details');
-      details.append(node('summary', m.inbound.length + ' shipment(s)'), inboundEvidence(m.inbound));
+      details.append(node('summary', lines.length + ' lines · ' + m.inbound.length + ' overdue'), inboundEvidence(lines));
       cell.replaceChildren(details);
     }
     tableRow(table, [m.name + ' · ' + m.item, fmt(m.demand), fmt(m.available), fmt(m.added), fmt(m.gap), cell]);
@@ -140,13 +161,20 @@ function renderMaterials(plan) {
   const box = node('div', undefined, 'scroll');
   box.append(table);
   el('materials').replaceChildren(node('p',
-    'Demand covers unshipped balances through this date. Gaps compare all demand with stock plus accepted preview units. Inbound evidence uses the receipt snapshot.'), box);
+    'Demand covers unshipped balances through this date. Gaps compare all demand with stock plus accepted preview units. Listed lines were in transit on the snapshot date and promised by dispatch. Verify actual receipt and quality before use.'), box);
 }
 
 function explainOrder(order) {
   const panel = node('div', undefined, 'proof');
   panel.append(node('strong', order.order + ' · ' + order.customer),
     node('p', 'Ship by ' + dayLabel(order.due) + ' · Requested delivery ' + dayLabel(order.requested)));
+  panel.append(node('p', money(order.valueCents) + ' remaining order value'));
+  if (order.previousMissing) {
+    const before = Object.entries(order.previousMissing);
+    panel.append(node('strong', before.length ? 'Newly ready · previously missing ' +
+      before.map(([part,n]) => n + ' × ' + current.products[part]).join(', ') :
+      'Back to waiting · earlier orders now consume stock this order needed.'));
+  }
   for (const [sku, qty] of Object.entries(order.baskets)) {
     panel.append(node('p', qty + ' × ' + current.products[sku] + ' (' + sku + ')'));
     panel.append(node('small', 'Each basket uses ' + Object.entries(current.recipes[sku])
@@ -172,7 +200,8 @@ function renderQueue() {
   const term = el('search').value.trim().toLowerCase();
   const matching = current.orders.filter(order => {
     const status = Object.keys(order.missing).length ? 'waiting' : 'ready';
-    return (filter === 'all' || status === filter) &&
+    const change = order.previousMissing ? (status === 'waiting' ? 'backToWaiting' : 'newlyReady') : 'unchanged';
+    return (filter === 'all' || status === filter || change === filter) &&
       (order.order + ' ' + order.customer).toLowerCase().includes(term);
   });
   const total = matching.length;
@@ -182,6 +211,21 @@ function renderQueue() {
     button.setAttribute('aria-pressed', String(filter === key));
     button.textContent = key[0].toUpperCase() + key.slice(1) + ' ' + (key === 'all' ? current.total : current[key]);
   }
+  const changes = current.changes;
+  el('changes').hidden = !changes;
+  if (changes) {
+    const labels = {newlyReady: 'Newly ready', backToWaiting: 'Back to waiting', unchanged:'Unchanged'};
+    const unchanged = current.total - changes.newlyReady - changes.backToWaiting;
+    for (const button of el('changeFilters').children) {
+      const key = button.dataset.filter;
+      const count = key === 'unchanged' ? unchanged : changes[key];
+      button.setAttribute('aria-pressed', String(filter === key));
+      button.textContent = labels[key] + ' ' + count;
+      button.disabled = !count;
+    }
+    const amount = changes.netReadyCents;
+    text('net', 'Ready value vs. stock  ' + (amount > 0 ? '+' : '') + money(amount));
+  }
   const body = el('orders');
   body.replaceChildren();
   for (const order of matching.slice(start, start + pageSize)) {
@@ -189,8 +233,10 @@ function renderQueue() {
     const blocked = Object.entries(order.missing);
     const row = node('details', undefined, blocked.length ? 'order' : 'order good');
     const summary = node('summary');
-    summary.append(node('strong', order.order.slice(0,8) + ' · ' + order.customer),
-      node('span','Due ' + dayLabel(order.due)), node('span', amount + (amount === 1 ? ' basket' : ' baskets')),
+    const id = node('strong', order.order.slice(0,8) + ' · ' + order.customer);
+    if (order.previousMissing) id.append(node('small', blocked.length ? 'Back to waiting' : 'Newly ready'));
+    summary.append(id,
+      node('span','Due ' + dayLabel(order.due)), node('span', amount + (amount === 1 ? ' basket' : ' baskets') + ' · ' + money(order.valueCents)),
       node('span', blocked.length ? blocked.map(([part,n]) => n + ' × ' + current.products[part]).join(' · ') : current.scenario === 'stock' ? 'Ready to pack' : 'Ready in preview'));
     row.append(summary, explainOrder(order));
     body.append(row);
@@ -201,13 +247,15 @@ function renderQueue() {
   el('next').disabled = start + pageSize >= total;
 }
 
-el('filters').addEventListener('click', event => {
+function applyFilter(event) {
   if (event.target.dataset.filter) {
     filter = event.target.dataset.filter;
     page = 0;
     renderQueue();
   }
-});
+}
+el('filters').addEventListener('click', applyFilter);
+el('changeFilters').addEventListener('click', applyFilter);
 el('search').addEventListener('input', () => { page = 0; renderQueue(); });
 el('prev').addEventListener('click', () => { page--; renderQueue(); });
 el('next').addEventListener('click', () => { page++; renderQueue(); });
@@ -220,46 +268,102 @@ function caseButton(key, label, active) {
   return button;
 }
 
+let selectedLine;
+
+function populateLines(plan) {
+  const select = el('line');
+  select.replaceChildren();
+  for (const m of plan.materials.filter(m => m.gap)) {
+    const group = node('optgroup');
+    group.label = m.name + ' · need ' + fmt(m.gap);
+    for (const r of inboundLines(m)) {
+      const timing = r.overdue ? 'overdue' : 'due ' + r.committed.slice(5);
+      const option = new Option(m.name + ' · ' + r.supplier + ' · ' + fmt(r.units) + ' · ' + timing +
+        ' · ' + r.line.slice(0,8), r.line);
+      group.append(option);
+    }
+    if (group.childElementCount) select.append(group);
+  }
+  selectedLine = select.value;
+}
+
 function renderSimulator(plan) {
   const key = plan.scenario;
   const selected = plan.cases[key];
-  const sample = selected || plan.cases.bridge;
-  const source = plan.materials.find(m => m.item === sample.item);
-  const extra = plan.ready - baseline.ready;
+  const source = baseline.materials.find(m => inboundLines(m).some(r => r.line === selectedLine));
+  const line = source && inboundLines(source).find(r => r.line === selectedLine);
   text('mode', selected ? 'Preview · no writes' : 'Stock only');
   el('mode').classList.toggle('on', Boolean(selected));
-  text('simTitle', 'What if this shipment clears QA?');
-  text('simPart', plan.products[sample.item] + ' · ' +
-    sample.lots.reduce((a,b) => a + b.units, 0) + ' inbound · ' + (source?.available || 0) + ' usable now');
-  const focus = document.activeElement?.dataset.case;
   const buttons = el('cases');
-  buttons.replaceChildren(caseButton('stock', 'Stock', key));
-  for (const id of ['partial','bridge','full']) {
-    const c = plan.cases[id];
-    const cleared = c.released + c.short;
-    const btn = caseButton(id, '+' + cleared, key);
-    btn.title = c.label + ' · ' + cleared + ' cleared · ' + c.released + ' eligible units';
-    btn.setAttribute('aria-label', btn.title);
+  const detail = el('inspectionRows');
+  const focus = document.activeElement?.dataset.case;
+  buttons.replaceChildren();
+  detail.replaceChildren();
+  el('line').hidden = el('inspections').hidden = !line;
+  if (!line) {
+    text('simTitle', 'No receipt to test');
+    text('simPart', plan.waiting ? 'No shipment for a short item is promised by this date.' : 'No material shortfall.');
+    text('impact', 'Select another ship date to review the inbound queue.');
+    return;
+  }
+  const sample = plan.cases.bridge.line === line.line;
+  const gap = Math.min(line.units, source.gap);
+  text('simTitle', 'What if this line clears QA?');
+  text('simPart', line.name + ' · ' + fmt(line.units) + ' of ' + fmt(line.shipmentUnits) +
+    ' units on shipment ' + line.shipment.slice(0,8));
+  el('units').max = line.units;
+  el('units').value = selected ? (selected.released + selected.short || gap) : gap;
+  text('assumptions', 'Custom quantity assumes expiry on ' + plan.firstExpiry +
+    '. Remaining units stay on hold. Only one line is tested at a time.');
+  const options = new Map([[gap, 'line:' + line.line + ':' + gap],
+                           [line.units, 'line:' + line.line + ':' + line.units]]);
+  if (sample) {
+    for (const id of ['partial','bridge','full']) {
+      const c = plan.cases[id];
+      options.set(c.released + c.short, id);
+    }
+    detail.append(caseButton('pending','Hold all', key), caseButton('short','Test short date', key));
+  }
+  buttons.append(caseButton('stock', 'Stock', key));
+  for (const [qty,id] of [...options].sort(([a],[b]) => a-b)) {
+    const btn = caseButton(id, '+' + qty, key);
+    btn.title = plan.cases[id]?.label || 'Assume ' + qty + ' eligible units';
+    btn.setAttribute('aria-label', 'Preview ' + qty + ' units · ' + btn.title);
     buttons.append(btn);
   }
-  text('impact', selected ? plan.ready + ' of ' + plan.total + ' ready · ' +
-    (extra >= 0 ? '+' : '') + extra + ' orders vs. stock · ' + selected.held + ' held by QA · ' +
-    selected.short + ' short dated' : 'Try a release quantity. These are simulated receipts, never real stock.');
-  const detail = el('inspectionRows');
-  detail.replaceChildren(caseButton('pending','Hold all', key), caseButton('short','Test short date', key));
-  if (focus) document.querySelector('[data-case="' + focus + '"]')?.focus({preventScroll:true});
+  if (focus) [...document.querySelectorAll('[data-case]')].find(b => b.dataset.case === focus)?.focus({preventScroll:true});
   if (selected) {
-    detail.append(node('div', selected.label + ' · ' + selected.shipment));
+    const delta = plan.changes.newlyReady - plan.changes.backToWaiting;
+    text('impact', plan.ready + ' of ' + plan.total + ' ready · ' + signed(delta) + ' orders vs. stock · ' +
+      selected.held + ' held by QA · ' + selected.short + ' short dated');
+    detail.append(node('div', selected.label + ' · ' + selected.line));
     for (const lot of selected.lots) {
-      detail.append(node('div', lot.lot + ' · ' + lot.units + ' units · ' + lot.inspection + ' · expires ' + lot.expires));
+      detail.append(node('div', lot.lot + ' · ' + lot.units + ' units · ' + lot.inspection +
+        (lot.expires ? ' · expires ' + lot.expires : '')));
     }
   } else {
-    detail.append(node('div', 'Choose a scenario to see its lot dates and inspection decisions.'));
+    text('impact', 'Try +' + gap + (gap < source.gap ? ' toward the ' + fmt(source.gap) + '-unit shortage.' :
+      ' to cover the shortfall.') + ' No stock is changed.');
+    detail.append(node('div', 'Shipment line ' + line.line));
   }
 }
 
+el('line').addEventListener('change', () => {
+  selectedLine = el('line').value;
+  preview('stock');
+});
+el('release').addEventListener('submit', event => {
+  event.preventDefault();
+  if (selectedLine && el('units').validity.valid) preview('line:' + selectedLine + ':' + el('units').valueAsNumber);
+});
+
 function renderReadiness() {
   const plan = el('planArea').closest('section').hidden ? baseline : current;
+  if (!plan) {
+    text('ready','–');
+    text('readyNote','Calculating preview');
+    return;
+  }
   text('ready', fmt(plan.ready));
   text('readyNote', (plan.total ? (100 * plan.ready / plan.total).toFixed(1) + '% ready' : 'No orders due') +
     (plan.scenario === 'stock' ? ' · stock only' : ' · SIMULATION'));
@@ -290,8 +394,7 @@ async function preview(key) {
   current = null;
   text('status','');
   text('impact','Calculating an inspection scenario…');
-  text('ready','–');
-  text('readyNote','Calculating preview');
+  renderReadiness();
   for (const id of ['queue','gaps','inspections']) el(id).hidden = true;
   document.querySelector('.action').style.visibility = 'hidden';
   try {
@@ -300,12 +403,10 @@ async function preview(key) {
     if (version !== planVersion) return;
     if (plan.day !== base.day || plan.scenario !== key) throw Error('Mismatched plan');
     renderPlan(plan);
-    el('inspections').hidden = false;
     text('status','');
   } catch (err) {
     if (version !== planVersion) return;
     renderPlan(base);
-    el('inspections').hidden = false;
     el('status').className = 'fail';
     text('status', 'Preview failed. Showing confirmed stock only. ' + err.message);
   }
@@ -396,6 +497,15 @@ function renderInventory(brief, plan) {
     block.append(label,scale);
     el('bands').append(block);
   }
+  const checks = el('labelChecks');
+  checks.replaceChildren();
+  if (plan.labelChecks.length) {
+    checks.append(node('strong', 'Verify labels before picking'));
+    for (const row of plan.labelChecks) {
+      checks.append(node('p', row.product + ' · ' + fmt(row.available) + ' units · ' + row.inventoryId +
+        (row.lot ? ' · missing expiry' : ' · missing lot number')));
+    }
+  }
   text('cutoff','Ship ' + brief.shipDate + ' · First acceptable expiry ' + plan.firstExpiry +
     '. Reserved stock is excluded. Simulations never change this view.');
 }
@@ -446,6 +556,7 @@ async function showSuppliers(suppliers) {
 
 function issueCard(issue) {
   const card = node('div',undefined,'issue');
+  card.dataset.issue = issue.id;
   const link = node('a', issue.id + ' ↗');
   link.href = '/api/SC/scdata/v1/issues/' + encodeURIComponent(issue.id);
   link.target = '_blank';
@@ -454,13 +565,60 @@ function issueCard(issue) {
   return card;
 }
 
+const causes = {
+  network: ['Network', 'Check the connection and retry the weather feed.'],
+  provider: ['Provider HTTP', 'Check the upstream service and request limits.'],
+  invalid: ['Invalid data', 'Check units, warehouse coordinates and observation time.'],
+  store: ['SCO processing', 'Review the SC production event log and weather cube.']
+};
+
+function renderCollector(c) {
+  const failed = c.outcome && c.outcome !== 'success';
+  const warning = failed || c.stale;
+  const status = failed ? 'Latest automatic poll failed. ' + causes[c.outcome][1] :
+    !c.attempts ? 'No automatic poll yet. Confirm the service is running in SC.' :
+    c.stale ? 'Automatic reading is stale. Check the service and verify humidity indoors.' :
+    'Automatic feed is current.';
+  el('feedStatus').classList.toggle('warning', Boolean(warning));
+  text('feedStatus', status);
+  const percentage = c.attempts ? ' (' + (100*c.failed/c.attempts).toFixed(1) + '%)' : '';
+  text('pollTotals', fmt(c.failed) + ' failed' + percentage + ' · ' + fmt(c.successes) +
+    ' succeeded · ' + fmt(c.attempts) + (c.attempts === 1 ? ' total poll' : ' total polls'));
+  const times = el('pollTimes');
+  times.replaceChildren();
+  const utc = time => time.slice(0,19).replace('T',' ') + ' UTC';
+  if (c.lastAttempt) times.append(node('span','Last attempt · ' + utc(c.lastAttempt)));
+  if (c.lastSuccess) times.append(node('span','Last success · ' + utc(c.lastSuccess)));
+  if (c.receipt) times.append(node('span','Automatic observation · ' + c.receipt.time.replace('T',' ') + ' UTC'));
+  if (c.lastFailure) times.append(node('span','Last error · ' + causes[c.reason][0] + ' · ' + utc(c.lastFailure)));
+  const chart = el('pollChart');
+  chart.replaceChildren(node('small', 'Failures by cause · share of all failed polls'));
+  for (const [key,[label]] of Object.entries(causes)) {
+    const count = c.errors[key];
+    const share = c.failed ? 100*count/c.failed : 0;
+    const row = node('div');
+    const scale = node('div',undefined,'scale');
+    const bar = node('i');
+    bar.style.width = share + '%';
+    scale.append(bar);
+    row.append(node('span',label), scale, node('strong', fmt(count) + (c.failed ? ' · ' + share.toFixed(1) + '%' : '')));
+    chart.append(row);
+  }
+}
+
 function renderReadings(data) {
+  renderCollector(data.collector);
   const live = data.weather?.source === 'Open-Meteo';
   const r = data.weather;
   const stale = live && data.stale;
   text('rh', r ? r.rh + '%' : '–');
   text('rhNote', !r ? 'No reading' : !live ? 'Demo replay' : stale ? 'Stale · check feed'
       : r.rh >= 75 ? 'Inspect receiving doors' : 'Below 75% threshold');
+  if (data.collector.outcome && data.collector.outcome !== 'success') {
+    text('rhNote', (live && r.rh >= 75 ? 'Inspect doors · ' : '') + 'Auto feed failed');
+  } else if (live && !stale && data.collector.stale) {
+    text('rhNote', (r.rh >= 75 ? 'Inspect doors · ' : '') + 'Check auto feed');
+  }
   el('weather').classList.toggle('stale', Boolean(stale));
   text('weather', r ? (stale ? 'Stale observation · ' : '') +
     r.rh + '% outdoor RH · ' + r.source + ' · ' + r.time + ' UTC' : 'No weather observation received yet.');
@@ -471,48 +629,74 @@ function renderReadings(data) {
   if (!data.issues.length) text('issues','No investigations have been created.');
 }
 
-let weatherVersion = 0, nextAlert = null, shown = 0;
-function showOpen(queue, append) {
-  if (!append) {
-    el('openIssues').replaceChildren();
-    shown = 0;
+let weatherVersion = 0, queueVersion = 0, pagesWanted = 1;
+async function refreshIssues() {
+  const version = ++queueVersion;
+  const list = el('openIssues');
+  const more = el('moreIssues');
+  more.disabled = true;
+  el('retryIssues').hidden = true;
+  try {
+    // Re-read the visible prefix. Closed investigations may have shifted every cursor.
+    let queue;
+    const records = [];
+    for (let page = 0; page < pagesWanted; page++) {
+      queue = await read(queue ? 'alerts?after=' + encodeURIComponent(queue.next) : 'alerts');
+      if (version !== queueVersion) return;
+      records.push(...queue.issues);
+      if (!queue.next) break;
+    }
+    pagesWanted = Math.max(1, Math.ceil(records.length / 10));
+    const top = list.getBoundingClientRect().top;
+    const anchor = [...list.children].find(card => card.getBoundingClientRect().bottom > top);
+    const offset = anchor && anchor.getBoundingClientRect().top - top;
+    const position = list.scrollTop;
+    const focused = document.activeElement?.closest('#openIssues .issue')?.dataset.issue;
+    list.replaceChildren(...records.map(issueCard));
+    const restored = [...list.children].find(card => card.dataset.issue === anchor?.dataset.issue);
+    if (restored) list.scrollTop += restored.getBoundingClientRect().top - top - offset;
+    else list.scrollTop = position;
+    if (focused) [...list.children].find(card => card.dataset.issue === focused)?.querySelector('a')?.focus({preventScroll:true});
+    el('openBadge').hidden = !queue.total;
+    text('openBadge',queue.total);
+    text('alertNote',queue.total ? 'Showing ' + records.length + ' of ' + queue.total + ' unresolved live issues.' :
+      'No unresolved live issues. Demo observations appear in recent activity.');
+    more.hidden = !queue.next;
+    more.disabled = false;
+  } catch {
+    if (version !== queueVersion) return;
+    el('openBadge').hidden = true;
+    more.hidden = true;
+    el('retryIssues').hidden = false;
+    list.replaceChildren();
+    text('alertNote','Open issues unavailable. Retry to refresh all requested pages.');
   }
-  shown += queue.issues.length;
-  el('openIssues').append(...queue.issues.map(issueCard));
-  nextAlert = queue.next;
-  el('openBadge').hidden = !queue.total;
-  text('openBadge',queue.total);
-  text('alertNote',queue.total ? 'Showing ' + shown + ' of ' + queue.total + ' unresolved live issues.' :
-    'No unresolved live issues. Demo observations appear in recent activity.');
-  el('moreIssues').hidden = !nextAlert;
-  el('moreIssues').disabled = false;
-  text('moreIssues','Show next 10');
 }
 
 async function refreshWeather() {
   const version = ++weatherVersion;
-  nextAlert = null;
-  el('moreIssues').disabled = true;
-  const [readings,alerts] = await Promise.allSettled([read('readings'),read('alerts')]);
-  if (version !== weatherVersion) return;
-  if (alerts.status === 'fulfilled' && Array.isArray(alerts.value?.issues)) showOpen(alerts.value, false);
-  else {
-    el('openBadge').hidden = true;
-    el('moreIssues').hidden = true;
-    el('openIssues').replaceChildren();
-    text('alertNote','Open issues unavailable. Refresh to retry.');
+  refreshIssues();
+  let readings;
+  try {
+    readings = await read('readings');
+  } catch {
+    if (version !== weatherVersion) return;
   }
-  if (readings.status === 'rejected' || !Array.isArray(readings.value?.issues)) {
+  if (version !== weatherVersion) return;
+  if (!Array.isArray(readings?.issues) || !readings.collector) {
     text('rh','–');
     text('rhNote','Feed unavailable');
     text('weather','Could not refresh readings. Check the weather service.');
     text('peak','');
     el('replay').hidden = true;
     text('issues','Recent issues unavailable.');
+    text('feedStatus','Automatic collection statistics unavailable.');
+    el('feedStatus').classList.add('warning');
+    for (const id of ['pollTotals','pollTimes','pollChart']) text(id,'');
     return;
   }
-  renderReadings(readings.value);
-  if (readings.value.weather?.source !== 'Open-Meteo') return;
+  renderReadings(readings);
+  if (readings.weather?.source !== 'Open-Meteo') return;
   try {
     const peak = await nativeValue('PackingHumidityPeak');
     if (version === weatherVersion) text('peak','Peak across live observations ' + peak + '%');
@@ -521,27 +705,19 @@ async function refreshWeather() {
   }
 }
 
-el('moreIssues').addEventListener('click',async () => {
-  if (!nextAlert) return;
-  const version = weatherVersion;
-  el('moreIssues').disabled = true;
-  try {
-    const result = await read('alerts?after=' + encodeURIComponent(nextAlert));
-    if (version === weatherVersion) showOpen(result,true);
-  } catch {
-    if (version === weatherVersion) {
-      text('moreIssues','Load failed · retry');
-      el('moreIssues').disabled = false;
-    }
-  }
+el('moreIssues').addEventListener('click', () => {
+  pagesWanted++;
+  refreshIssues();
 });
+el('retryIssues').addEventListener('click',refreshIssues);
 setInterval(() => { if (!document.hidden) refreshWeather(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshWeather(); });
 
 function resetPlan() {
   ++planVersion;
   ++pickVersion;
-  current = baseline = null;
+  current = baseline = selectedLine = null;
+  el('labelChecks').replaceChildren();
   el('planArea').hidden = true;
   el('inspections').open = el('evidence').open = false;
   el('holds').replaceChildren();
@@ -571,7 +747,7 @@ async function loadDay(initial) {
     if (version !== planVersion) return;
     if (brief.shipDate !== day || plan.day !== day || plan.scenario !== 'stock') throw Error('Mismatched dates');
     baseline = plan;
-    el('inspections').hidden = false;
+    populateLines(plan);
     renderInventory(brief,plan);
     renderPlan(plan);
     text('status','');

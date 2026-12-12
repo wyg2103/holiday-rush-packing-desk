@@ -65,6 +65,9 @@ for path in ("brief", "plan", "holds/PART006", "lots/PART006"):
         expect_error("/packing/" + path + "?shipDate=" + bad, 400, "invalid_ship_date")
     expect_error("/packing/" + path + "?shipDate=2026-12-10", 400, "before_inventory_snapshot")
 expect_error("/packing/plan?scenario=unrecognized", 400, "unknown_scenario")
+for units in ("0", "441", "2.5", "-1"):
+    expect_error("/packing/plan?scenario=line:d9882c88-e199-4d8b-a7c6-42243814230c-30:" + units,
+                 400, "unknown_scenario")
 expect_error("/packing/alerts?source=unknown", 400, "invalid_alert_cursor")
 expect_error("/packing/alerts?source=live&after=PACK-RH-DEMO-202612111200", 400, "invalid_alert_cursor")
 print("Two dispatch and shelf-life KPIs and REST error contracts match the pinned snapshot.")
@@ -177,6 +180,7 @@ if os.environ.get("PACKING_CI_FIXTURES") == "1":
     recent = request("/packing/brief")["issues"]
     assert len(recent) == 10 and all(i["id"] != demo_uid for i in recent)
     feed = request("/packing/readings")
+    assert feed["collector"]["attempts"] == 0 and feed["collector"]["receipt"] is None
     assert feed["stale"] and feed["liveAgeMinutes"] >= 30 and feed["issues"] == recent
     alerts = request("/packing/alerts")
     assert alerts["total"] == 11 and len(alerts["issues"]) == 10

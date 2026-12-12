@@ -98,6 +98,9 @@ def run():
             check("el('rhNote').textContent !== 'Checking feed' && !el('status').textContent")
             check("el('trackRecord').innerText.includes('SUP-0003 · 85.2%') && "
                   "el('trackRecord').innerText.includes('8 POs still short') && el('earlier').innerText.includes('127 due before')")
+            check("el('waitingValue').textContent === '$1,974.58' && el('balanceNote').textContent.includes('$9,233.14') && "
+                  "el('simPart').textContent.includes('440 of 870') && el('line').options.length === 6 && "
+                  "document.querySelector('img.mark').naturalWidth > 0")
             shot('dispatch')
             click('#evidence summary')
             check("el('inbound').innerText.includes('SUP-0003') && el('inbound').innerText.includes('2f68421d') && "
@@ -118,6 +121,7 @@ def run():
             check("el('ready').textContent === '139' && el('impact').textContent.includes('391 held') && "
                   "el('waiting').textContent === '1 order waiting'")
             check("el('orders').innerText.includes('071ff5a0') && el('orders').innerText.includes('CUST007')")
+            check("el('waitingValue').textContent === '$129.97' && el('orders').innerText.includes('$129.97')")
             click('[data-case=bridge]')
             check("el('ready').textContent === '140' && el('impact').textContent.includes('+23 orders') && "
                   "el('readyNote').textContent.includes('SIMULATION') && el('orders').innerText.includes('Ready in preview')")
@@ -134,6 +138,37 @@ def run():
             check("el('impact').textContent.includes('440 held') && el('ready').textContent === '117'")
             script("for (const key of ['full','partial','bridge']) document.querySelector('[data-case='+key+']').click()")
             check("el('impact').textContent.includes('390 held') && el('ready').textContent === '140'")
+            script("el('line').selectedIndex = 1; el('line').dispatchEvent(new Event('change'))")
+            check(stock + " && el('simPart').textContent.includes('cbe56f78') && el('units').max === '210'")
+            script("el('units').value = 211")
+            check("!el('units').validity.valid")
+            script("el('units').value = 50")
+            click('#release button')
+            check("el('ready').textContent === '140' && el('impact').textContent.includes('160 held') && "
+                  "el('inspectionRows').textContent.includes('2027-01-05')")
+            change_day('2026-12-23')
+            check("el('ready').textContent === '150' && el('line').value.startsWith('d9882c88')")
+            click('[data-case=full]')
+            check("el('ready').textContent === '189' && el('net').textContent.includes('+$4,209.20') && "
+                  "el('changeFilters').innerText.includes('Newly ready 55') && el('changeFilters').innerText.includes('Back to waiting 16')")
+            click('[data-filter=backToWaiting]')
+            check("el('pageNote').innerText === '1–8 of 16' && el('orders').innerText.includes('Back to waiting')")
+            click('#orders summary')
+            check("el('orders').innerText.includes('earlier orders now consume stock')")
+            shot('trade-offs')
+            click('[data-filter=newlyReady]')
+            check("el('pageNote').innerText === '1–8 of 55'")
+            click('[data-filter=unchanged]')
+            check("el('pageNote').innerText === '1–8 of 170'")
+            change_day('2026-12-29')
+            check("el('ready').textContent === '70' && el('line').value.startsWith('b78908ef') && "
+                  "el('decision').textContent.includes('415') && el('simPart').textContent.includes('460 of 1,090')")
+            click('#cases button:last-child')
+            check("el('ready').textContent === '114' && el('changes').innerText.includes('Newly ready 44')")
+            change_day('2026-12-14')
+            check(stock)
+            click('[data-case=bridge]')
+            check("el('ready').textContent === '140'")
             view('inventory')
             check("el('ready').innerText === '117' && el('cutoff').innerText.includes('2027-01-05') && el('bands').innerText.includes('49,666')")
             script("el('item').value='PART001'; el('item').dispatchEvent(new Event('change'))")
@@ -171,13 +206,31 @@ def run():
                 check("el('alertNote').textContent.includes('10 of 11') && el('openBadge').textContent === '11'")
                 click('#moreIssues')
                 check("el('openIssues').children.length === 11 && el('moreIssues').hidden")
+                check("el('pollTotals').textContent.includes('0 total polls') && el('pollChart').children.length === 5")
+                script("el('openIssues').scrollTop=1000; window.oldCards=el('openIssues').firstChild; "
+                       "document.dispatchEvent(new Event('visibilitychange'))")
+                check("el('openIssues').firstChild !== window.oldCards && el('openIssues').children.length === 11 && "
+                      "el('openIssues').scrollTop > 0 && el('openIssues').lastChild.innerText.includes('202612090800')")
+                cdp("Network.setBlockedURLs", urls=["*/packing/alerts?after=*"])
+                script("document.dispatchEvent(new Event('visibilitychange'))")
+                check("!el('retryIssues').hidden && !el('openIssues').children.length && el('openBadge').hidden")
+                cdp("Network.setBlockedURLs", urls=[])
+                click('#retryIssues')
+                check("el('openIssues').children.length === 11 && el('retryIssues').hidden")
             else:
                 check("el('weather').innerText.includes('83%') || el('replay').innerText.includes('83%')")
+                check("el('pollChart').children.length === 5 && el('pollTotals').textContent.includes('total poll')")
             shot('humidity')
             size(390, 844)
             for name in ('inventory', 'suppliers', 'humidity', 'dispatch'):
                 view(name)
             shot('mobile')
+            change_day('2026-12-23')
+            check("el('ready').textContent === '150'")
+            click('[data-case=full]')
+            check("el('ready').textContent === '189' && document.documentElement.scrollWidth <= innerWidth")
+            change_day('2026-12-14')
+            check(stock)
             size(1440, 960)
             cdp("Network.setBlockedURLs", urls=["*/packing/plan?*scenario=*"])
             click('[data-case=full]')
@@ -190,7 +243,7 @@ def run():
             change_day('2026-12-14')
             check(stock)
             click('#refresh')
-            check(stock + " && el('rhNote').textContent.includes('unavailable') && "
+            check(stock + " && el('rhNote').textContent.includes('unavailable') && !el('pollTotals').textContent && "
                   "el('alertNote').textContent.includes('unavailable') && !el('openIssues').textContent")
             for pattern, available in [("*PackingOTDSUP0001", 5), ("*PackingOTD*", 0)]:
                 cdp("Network.setBlockedURLs", urls=[pattern])

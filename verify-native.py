@@ -1,5 +1,7 @@
 """Exercise the installed BI library and observe a production-initiated weather delivery."""
 import argparse
+from datetime import datetime, timezone
+from pathlib import Path
 import json
 import os
 import subprocess
@@ -71,8 +73,9 @@ def check_episode():
                     '"UPDATE SC_Data.Issue SET status=? WHERE uid LIKE ?","closed","PACK-RH-LIVE-2026120809%")')
     record("alerts", "live")
     point("10:00", 75)
-    point("10:15", 80)
     point("10:30", 74.99)
+    point("10:15", 80)  # Delayed, between an open incident and its first low reading.
+    point("10:15", 80)
     point("10:45", 84)
     commands.append('set r=##class(%SQL.Statement).%ExecDirect(,'
                     '"UPDATE SC_Data.Issue SET status=? WHERE uid=?","closed","PACK-RH-LIVE-202612101045")')
@@ -82,17 +85,17 @@ def check_episode():
     record("alerts", "live")
     commands.append("trollback")
     data = [json.loads(s.partition("|")[2]) for s in session("\n".join(commands)) if s.startswith("EPISODE|")]
-    assert len(data) == 9, data
+    assert len(data) == 10, data
     assert [i["id"] for i in data[0]["issues"]] == ["PACK-RH-LIVE-202612090800"]
     assert [row["issue"] for row in data[1:-1]] == [
-        "PACK-RH-LIVE-202612101000", "PACK-RH-LIVE-202612101000", None,
+        "PACK-RH-LIVE-202612101000", None, "PACK-RH-LIVE-202612101000", "PACK-RH-LIVE-202612101000",
         "PACK-RH-LIVE-202612101045", "PACK-RH-LIVE-202612101045",
         "PACK-RH-LIVE-202612101100", "PACK-RH-LIVE-202612101130"]
     assert [i["id"] for i in data[-1]["issues"]] == [
         "PACK-RH-LIVE-202612090800", "PACK-RH-LIVE-202612101000",
         "PACK-RH-LIVE-202612101100", "PACK-RH-LIVE-202612101130"]
     assert request("/packing/alerts") == earlier
-    print("Open queue, continuous high, low reset, closed replay, interval gap and rollback verified.")
+    print("Open queue, delayed high, retry, low reset, closed replay, interval gap and rollback verified.")
 
 
 def check_dashboard(live_peak):
@@ -130,6 +133,64 @@ def check_dashboard(live_peak):
     print("All four native pivots agree with the order, stock, receipt and weather values.")
 
 
+def check_inventory_refresh():
+    if os.environ.get("PACKING_CI_FIXTURES") != "1":
+        raise RuntimeError("Inventory fixtures require an isolated installation")
+    before = request("/packing/plan")
+    commands = ['tstart']
+    def execute(sql):
+        commands.append(f'set r=##class(%SQL.Statement).%ExecDirect(,"{sql}") '
+                        'write !,"STOCK|",r.%SQLCODE,"|",r.%ROWCOUNT,!')
+    def count(table, where):
+        sql = f"SELECT COUNT(*) AS N FROM {table} WHERE {where}"
+        commands.append(f'set r=##class(%SQL.Statement).%ExecDirect(,"{sql}") '
+                        'if r.%Next() write !,"STOCK|",r.%Get("N"),!')
+
+    execute("INSERT INTO SC_Data.ProductInventory (uid,siteLocationId,productId,quantity,quantityUom,expirationDate) "
+            "VALUES ('TEST-UNLABELLED','LOC-WARE-001','PART006',12,'Each','2027-01-05 00:00:00')")
+    commands.append('write !,"PICK|",##class(Packing.API).Dispatch("lot","PART006","2026-12-14"),!')
+    commands.append('do ##class(Packing.API).Seed()')
+    count("Packing.StockFact", "InventoryKey='TEST-UNLABELLED' AND StockBand='Check label' AND Units=12")
+    execute("UPDATE SC_Data.ProductInventory SET quantityReserved=12 WHERE uid='TEST-UNLABELLED'")
+    execute("INSERT INTO Packing.DispatchFact (OrderKey,Outcome,Baskets,ReadyScore) VALUES ('TEST-OLD','Ready',1,100)")
+    commands.append('do ##class(Packing.API).Seed()')
+    count("Packing.StockFact", "InventoryKey='TEST-UNLABELLED'")
+    count("Packing.DispatchFact", "OrderKey='TEST-OLD'")
+    count("SC_Data.ProductInventory", "uid='TEST-UNLABELLED' AND quantityReserved=12")
+    count("Packing.StockFact", "Units>0")
+    count("Packing.DispatchFact", "Baskets>0")
+    commands.append("trollback")
+    lines = session("\n".join(commands))
+    pick, = [json.loads(row.partition("|")[2]) for row in lines if row.startswith("PICK|")]
+    assert pick["lot"] == "ff7cdb7c-2da2-42eb-978b-c5a4f0ccee74"
+    checks = [row[6:] for row in lines if row.startswith("STOCK|")]
+    assert checks == ["0|1","1","0|1","0|1","0","0","1","119","140"], checks
+    assert request("/packing/plan") == before
+    print("Unlabelled lot skipped, derived facts refreshed, native reservation preserved, test rolled back.")
+
+
+def check_poll_errors():
+    if os.environ.get("PACKING_CI_FIXTURES") != "1":
+        raise RuntimeError("Error injection requires a fresh disposable installation")
+    before = request("/packing/readings")["collector"]
+    assert before["attempts"] == 0 and before["stale"] and before["receipt"] is None
+    commands = ["tstart"]
+    for cause in ("network", "provider", "invalid", "network", "store"):
+        commands.append(f'do ##class(Packing.WeatherService).Record("{cause}","")')
+    commands.extend([
+        'set q=##class(%DynamicObject).%FromJSON(##class(Packing.API).Dispatch("readings","",""))',
+        'write !,"POLL_TEST|",q.collector.%ToJSON(),!',
+        "trollback"
+    ])
+    summary, = [json.loads(row.partition("|")[2]) for row in session("\n".join(commands))
+                if row.startswith("POLL_TEST|")]
+    assert summary["errors"] == dict(network=2, provider=1, invalid=1, store=1)
+    assert summary["outcome"] == summary["reason"] == "store" and summary["lastFailure"]
+    assert summary["attempts"] == summary["failed"] == 5 and not summary["successes"]
+    assert request("/packing/readings")["collector"] == before
+    print("Automatic error counters and separate manual/replay traffic verified with a rolled-back SC transaction.")
+
+
 def check_collector(deferred):
     def receipt():
         lines = session('write !,"RECEIPT|",$get(^PackingDesk("lastAutomaticReceipt")),!')
@@ -138,17 +199,35 @@ def check_collector(deferred):
     if deferred:
         assert not receipt(), "Expected a fresh verification database with collection deferred"
         require_status("##class(Packing.Install).StartWeather()")
-    deadline = time.monotonic() + 100
+    lines = session('set sc=##class(Ens.Director).GetProductionStatus(.name,.state)\n'
+                    'set p=##class(Ens.Config.Production).%OpenId(name)\n'
+                    'for n="Packing.WeatherService","Packing.WeatherOperation" { set i=p.FindItemByConfigName(n) '
+                    'write !,"HOST|",i.ClassName,"|",i.Enabled,"|",i.PoolSize,! }')
+    assert [row for row in lines if row.startswith("HOST|")] == [
+        "HOST|Packing.WeatherService|1|1", "HOST|Packing.WeatherOperation|1|1"], "Weather hosts not enabled"
+    installed = int(Path(".packing-runtime/install-start").read_text().strip())
+    deadline = time.monotonic() + 110
     while time.monotonic() < deadline:
-        saved = receipt()
-        if saved:
-            break
+        readings = request("/packing/readings")
+        c = readings["collector"]
+        if c["outcome"] == "success" and not c["stale"] and c["receipt"] and c["lastSuccess"]:
+            completed = datetime.fromisoformat(c["lastSuccess"]).timestamp()
+            if completed >= installed:
+                break
         time.sleep(2)
     else:
-        raise AssertionError("No automatic Open-Meteo receipt within 100 seconds; inspect the SC production event log")
-    saved = json.loads(saved)
+        raise AssertionError(f"No new, fresh automatic receipt after install. Last poll: {c['outcome']}, "
+                             f"last success: {c['lastSuccess']}, age in minutes: {c['ageMinutes']}")
+    saved = json.loads(receipt())
+    assert c["receipt"] == saved and c["successes"] > 0 and c["failed"] == sum(c["errors"].values())
+    assert c["attempts"] == c["successes"] + c["failed"]
     assert saved["source"] == "Open-Meteo" and 0 <= saved["rh"] <= 100
-    assert request("/packing/brief")["weather"] == saved
+    age = datetime.now(timezone.utc) - datetime.fromisoformat(saved["time"]).replace(tzinfo=timezone.utc)
+    assert -900 <= age.total_seconds() < 1800
+    latest = readings["weather"]
+    assert latest["source"] == "Open-Meteo" and latest["time"] >= saved["time"] and not readings["stale"]
+    if latest["time"] == saved["time"]:
+        assert latest == saved
     if saved["rh"] >= 75:
         uid = saved["issue"]
         assert uid.startswith("PACK-RH-LIVE-")
@@ -191,5 +270,7 @@ if __name__ == "__main__":
     else:
         check_recent_alerts()
         check_episode()
+        check_inventory_refresh()
+        check_poll_errors()
         check_dashboard(76)
         check_collector(deferred=True)

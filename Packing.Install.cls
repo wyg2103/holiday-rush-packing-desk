@@ -2,6 +2,40 @@ Include Ensemble
 
 Class Packing.Install
 {
+/// Disable autostart for the two app hosts on the upcoming container restart.
+/// Updating a running host here can time out while its weather request is in flight.
+ClassMethod PrepareRestart()
+{
+    try {
+        if $data(^PackingDesk("day")) {
+            set sc=##class(Ens.Director).GetProductionStatus(.active,.state)
+            $$$ThrowOnError(sc)
+            if active="" { set active=##class(Ens.Director).GetActiveProductionName() }
+            if active'="" {
+                set prod=##class(Ens.Config.Production).%OpenId(active)
+                if '$isobject(prod) { throw ##class(%Exception.General).%New("Cannot read active SC production") }
+                for host="Packing.WeatherService","Packing.WeatherOperation" {
+                    set item=prod.FindItemByConfigName(host)
+                    if $isobject(item) {
+                        if item.ClassName'=host { throw ##class(%Exception.General).%New("Weather host name already in use: "_host) }
+                        if item.Enabled { set pause(host)=1 }
+                    }
+                }
+                set prod="",item=""
+                for host="Packing.WeatherService","Packing.WeatherOperation" {
+                    if $data(pause(host)) {
+                        set sc=##class(Ens.Director).EnableConfigItem(host,0,0)
+                        $$$ThrowOnError(sc)
+                    }
+                }
+            }
+        }
+        write !,"PACKING_RESTART_READY",!
+    } catch err {
+        write !,"INSTALL ERROR: ",err.DisplayString(),!
+    }
+}
+
 ClassMethod Run()
 {
     try {
@@ -14,6 +48,7 @@ ClassMethod Run()
         $$$ThrowOnError(sc)
         set sc=..BuildRecentIssueIndex()
         $$$ThrowOnError(sc)
+        if '$data(^PackingDesk("pollStats")) { set ^PackingDesk("pollStats")="{}" }
         do ##class(Packing.API).Seed()
         for cube="PackingReceipts","PackingWeather","PackingDispatch","PackingStock" {
             set sc=##class(%DeepSee.Utils).%BuildCube(cube)
@@ -106,14 +141,23 @@ ClassMethod StartWeather() As %Status
                     set interval.Target="Adapter",interval.Name="CallInterval",interval.Value=900
                     do item.Settings.Insert(interval)
                 }
+                set item.Enabled=1
                 do prod.Items.Insert(item)
+            } else {
+                if item.ClassName'=host { throw ##class(%Exception.General).%New("Weather host name already in use: "_host) }
+                if 'item.Enabled { set enable(host)=1 }
             }
-            if item.ClassName'=host { throw ##class(%Exception.General).%New("Weather host name already in use: "_host) }
-            set item.Enabled=1
         }
         set sc=prod.%Save()
         $$$ThrowOnError(sc)
         set prod="",item=""
+        // Saving a production does not reliably persist changes to both existing children.
+        for host="Packing.WeatherOperation","Packing.WeatherService" {
+            if $data(enable(host)) {
+                set sc=##class(Ens.Director).EnableConfigItem(host,1,0)
+                $$$ThrowOnError(sc)
+            }
+        }
         if state=$$$eProductionStateRunning {
             set sc=##class(Ens.Director).UpdateProduction()
         } else {

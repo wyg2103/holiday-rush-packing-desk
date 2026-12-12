@@ -57,14 +57,22 @@ def sales_facts(folder, products, warehouse):
         recipes[sku][part] = each(r["Quantity"], r["Unit of Measure"])
 
     remaining = defaultdict(Counter)
+    value = Counter()
     for key, line in lines.items():
         order = orders[line["OrderId"]]
         if line["Status"] != "Active" or date.fromisoformat(order["PlacedDate"]) > SNAPSHOT:
             continue
-        amount = each(line["Quantity"], line["UoM"]) - shipped[key]
+        ordered = each(line["Quantity"], line["UoM"])
+        amount = ordered - shipped[key]
         if amount < 0 or line["ProductId"] not in recipes:
             raise ValueError(f"Over-shipped or missing recipe: {key}")
         if amount:
+            # Value is the entire order line. Already shipped units have left the desk.
+            cents = Decimal(line["Value"]) * 100
+            if (line["Currency"] != "USD" or not cents.is_finite() or cents < 0
+                    or cents != int(cents) or int(cents) % ordered):
+                raise ValueError(f"Expected a whole-cent USD unit price: {key}")
+            value[order["ID"]] += amount * (int(cents) // ordered)
             remaining[order["ID"]][line["ProductId"]] += amount
 
     queue = []
@@ -75,6 +83,7 @@ def sales_facts(folder, products, warehouse):
             for part, per_basket in recipes[sku].items():
                 needs[part] += per_basket * count
         queue.append(dict(order=key, customer=order["CustomerId"], baskets=baskets, needs=needs,
+                          valueCents=value[key],
                           due=date.fromisoformat(order["CommittedShipDate"]).isoformat(),
                           requested=date.fromisoformat(order["RequestedDeliveryDate"]).isoformat()))
     queue.sort(key=lambda o: (o["due"], o["requested"], o["order"]))
@@ -83,7 +92,9 @@ def sales_facts(folder, products, warehouse):
 
 def receiving_cases(rows, inbound):
     # The rows are mutually exclusive inspection outcomes for one real inbound line.
-    quantities = {(r["shipment"], r["item"]): r["units"] for r in inbound}
+    by_product = defaultdict(list)
+    for row in inbound:
+        by_product[row["shipment"], row["item"]].append(row)
     cases = {}
     for r in rows:
         key, item, shipment = r["scenario"], r["item"], r["shipment"]
@@ -96,8 +107,10 @@ def receiving_cases(rows, inbound):
         case["lots"].append(dict(lot=r["lot"], units=each(r["quantity"], "Each"), inspection=r["inspection"],
                                  expires=date.fromisoformat(r["expires"]).isoformat()))
     for key, case in cases.items():
-        if sum(lot["units"] for lot in case["lots"]) != quantities.get((case["shipment"], case["item"])):
+        matches = by_product[case["shipment"], case["item"]]
+        if len(matches) != 1 or sum(lot["units"] for lot in case["lots"]) != matches[0]["units"]:
             raise ValueError(f"Inspection quantity does not match inbound stock for {key}")
+        case["line"] = matches[0]["line"]
     required = {"pending", "partial", "bridge", "short", "full"}
     if not required.issubset(cases) or len({(c["shipment"], c["item"]) for c in cases.values()}) != 1:
         raise ValueError("The five receipt previews must refer to one inbound shipment and item")
@@ -134,7 +147,8 @@ def purchase_facts(folder, warehouse="LOC-WARE-001"):
                 promised = date.fromisoformat(shipment["CommittedDeliveryDate"][:10])
                 inbound.append(dict(item=line["ProductId"], supplier=order["SupplierId"],
                                     name=suppliers[order["SupplierId"]], shipment=shipment["ID"],
-                                    po=order["ID"], units=each(movement["Quantity"], movement["UoM"]),
+                                    line=movement["ID"], po=order["ID"],
+                                    units=each(movement["Quantity"], movement["UoM"]),
                                     committed=promised.isoformat(),
                                     overdue=promised < SNAPSHOT, eta=shipment["ETA"][:10]))
             continue
@@ -167,7 +181,12 @@ def purchase_facts(folder, warehouse="LOC-WARE-001"):
         totals = commitments[shipment["SupplierId"]]
         totals["due"] += 1
         totals["onTime"] += int(bool(actual) and actual <= promised)
-    inbound.sort(key=lambda x: (x["committed"], x["eta"], x["shipment"]))
+    shipment_units = Counter()
+    for row in inbound:
+        shipment_units[row["shipment"]] += row["units"]
+    for row in inbound:
+        row["shipmentUnits"] = shipment_units[row["shipment"]]
+    inbound.sort(key=lambda x: (x["committed"], x["eta"], x["shipment"], x["line"]))
     return facts, commitments, inbound
 
 

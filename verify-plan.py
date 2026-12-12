@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import sqlite3
 from urllib.error import HTTPError
+from urllib.parse import urlencode
 
 from client import request
 
@@ -62,7 +63,9 @@ def balances(db):
     db.executescript("""
         CREATE TABLE Remaining AS
           SELECT o.ID,o.CustomerId,o.CommittedShipDate,o.RequestedDeliveryDate,l.ProductId,
-                 sum(l.Quantity-coalesce(shipped,0)) AS qty FROM salesOrders o JOIN salesOrderLines l ON l.OrderId=o.ID
+                 sum(l.Quantity-coalesce(shipped,0)) AS qty,
+                 sum(round(l.Value*100*(1.0-coalesce(shipped,0)*1.0/l.Quantity))) AS cents
+          FROM salesOrders o JOIN salesOrderLines l ON l.OrderId=o.ID
           LEFT JOIN (
             SELECT OrderLineId,sum(x.Quantity) AS shipped FROM salesShipmentLines x JOIN salesShipments h ON h.ID=x.ShipmentId
             WHERE h.Status IN ('Shipped','Delivered') AND date(h.ShipDate)<='2026-12-11'
@@ -72,9 +75,10 @@ def balances(db):
           GROUP BY o.ID,l.ProductId HAVING qty>0;
     """)
     orders = {}
-    for key, customer, due, requested, sku, qty in db.execute("""
+    for key, customer, due, requested, sku, qty, cents in db.execute("""
             SELECT * FROM Remaining ORDER BY CommittedShipDate,RequestedDeliveryDate,ID"""):
-        orders.setdefault(key, dict(customer=customer, due=due, requested=requested, baskets={}, needs={}))
+        orders.setdefault(key, dict(customer=customer, due=due, requested=requested, baskets={}, needs={}, valueCents=0))
+        orders[key]["valueCents"] += int(cents)
         orders[key]["baskets"][sku] = qty
     for key, part, n in db.execute("""
             SELECT r.ID,b.ItemId,sum(r.qty*b.Quantity)
@@ -96,7 +100,7 @@ def lot_lookup(part, day, eligible):
                           shipDate=str(day), remainingDays=(date.fromisoformat(expiry)-day).days), result
 
 
-def audit(plan, orders, day, eligible, extra=()):
+def audit(plan, orders, day, eligible, extra=(), added_part="PART001"):
     due = {key: order for key, order in orders.items() if order["due"] <= str(day)}
     assert plan["day"] == str(day) and plan["firstExpiry"] == str(day + timedelta(days=22))
     assert [order["order"] for order in plan["orders"]] == list(due)
@@ -107,20 +111,22 @@ def audit(plan, orders, day, eligible, extra=()):
     lots = {key: [(uid, end, False) for uid, end, _ in rows] for key, rows in eligible.items()}
     units = {uid: n for rows in eligible.values() for uid, _, n in rows}
     for uid, end, n in extra:
-        lots["PART001"].append((uid, end, True))
+        lots[added_part].append((uid, end, True))
         units[uid] = n
-        available["PART001"] += n
-    lots["PART001"].sort(key=lambda entry: entry[1])
+        available[added_part] += n
+    lots[added_part].sort(key=lambda entry: entry[1])
     demand = Counter()
-    waiting = 0
+    waiting = blocked_value = total_value = 0
     for order in plan["orders"]:
         key = order["order"]
         assert all(order[k] == value for k, value in due[key].items()), key
+        total_value += due[key]["valueCents"]
         needs = Counter(due[key]["needs"])
         demand.update(needs)
         assert order["missing"] == dict(needs - Counter(available)), key
         if order["missing"]:
             waiting += 1
+            blocked_value += due[key]["valueCents"]
             assert not order["picks"]
             continue
         picked = Counter()
@@ -133,11 +139,13 @@ def audit(plan, orders, day, eligible, extra=()):
             units[p["lot"]] -= qty
             available[part] -= qty
         assert picked == needs, key
+    assert (plan["totalCents"], plan["waitingCents"], plan["readyCents"]) == (
+        total_value, blocked_value, total_value - blocked_value)
     assert (plan["ready"], plan["waiting"]) == (len(due) - waiting, waiting)
     assert {r["item"]: r["demand"] for r in plan["materials"]} == demand
     for m in plan["materials"]:
         part = m["item"]
-        addition = sum(r[2] for r in extra) if part == "PART001" else 0
+        addition = sum(r[2] for r in extra) if part == added_part else 0
         assert (m["available"], m["added"], m["gap"]) == (
             stock[part], addition, max(0, demand[part] - stock[part] - addition))
 
@@ -145,11 +153,15 @@ def audit(plan, orders, day, eligible, extra=()):
 def check_monday(orders, eligible, baseline):
     assert request("/packing/plan") == baseline
     assert (baseline["total"],baseline["baskets"],baseline["ready"],baseline["waiting"]) == (140,186,117,23)
+    assert (baseline["readyCents"], baseline["waitingCents"], baseline["totalCents"]) == (725856,197458,923314)
+    assert baseline["changes"] is None and baseline["labelChecks"] == []
     part = baseline["materials"][0]
     assert (part["item"],part["available"],part["demand"],part["gap"],part["affected"]) == ("PART001",70,120,50,23)
     shipment, = part["inbound"]
     assert (shipment["supplier"],shipment["units"],shipment["committed"]) == ("SUP-0003",440,"2026-12-09")
     assert shipment["shipment"] == "d9882c88-e199-4d8b-a7c6-42243814230c"
+    assert shipment["shipmentUnits"] == 870 and shipment["line"] == shipment["shipment"] + "-30"
+    assert [(r["supplier"],r["units"]) for r in part["alternatives"][:2]] == [("SUP-0004",210),("SUP-0002",430)]
     assert shipment["po"] == "2f68421d-1b40-48d9-ad24-8b4606521a6e"
     a = ("QC-A", "2027-12-31", 49)
     b = ("QC-B", "2027-12-31", 1)
@@ -166,6 +178,7 @@ def check_monday(orders, eligible, baseline):
         audit(preview, orders, MONDAY, eligible, lots)
         last, = [o for o in preview["orders"] if o["order"] == "071ff5a0-6ecb-4285-beaa-13667d974de6"]
         if key in ("partial", "short"):
+            assert preview["waitingCents"] == last["valueCents"] == 12997
             assert last["missing"] == {"PART001": 1} and last["customer"] == "CUST007"
         if key == "bridge":
             picks = [p for p in last["picks"] if p["item"] == "PART001"]
@@ -173,6 +186,69 @@ def check_monday(orders, eligible, baseline):
                 ("94ea57b8-c0b9-432c-bfbf-e45e708efe9a", 3, False)]
     assert request("/packing/plan") == baseline
     print("Monday: 117 from stock, 139 with 49 released, 140 with 50. QA holds and day 21 excluded.")
+
+
+def check_changes(before, after):
+    original = {o["order"]: o for o in before["orders"]}
+    counts = Counter()
+    net = 0
+    for order in after["orders"]:
+        other = original[order["order"]]
+        if bool(other["missing"]) == bool(order["missing"]):
+            assert "previousMissing" not in order
+            continue
+        assert order["previousMissing"] == other["missing"]
+        counts["backToWaiting" if order["missing"] else "newlyReady"] += 1
+        net += (-1 if order["missing"] else 1) * other["valueCents"]
+    assert after["changes"] == dict(newlyReady=counts["newlyReady"], backToWaiting=counts["backToWaiting"],
+                                    netReadyCents=net)
+    assert after["readyCents"] - before["readyCents"] == net
+
+
+def check_inbound(db, plan, day, orders, eligible):
+    expected = set(db.execute("""
+        SELECT l.ID, l.ProductId, l.OrderId, h.SupplierId, l.Quantity+0, date(h.CommittedDeliveryDate),
+               date(h.CommittedDeliveryDate)<'2026-12-11', sum(l.Quantity) OVER (PARTITION BY h.ID)
+        FROM supplyShipmentLines l JOIN supplyShipments h ON h.ID=l.ShipmentId
+        WHERE h.Status='Shipped' AND h.DestinationId='LOC-WARE-001' AND date(h.ShipDate)<='2026-12-11'
+          AND (date(h.DeliveryDate) IS NULL OR date(h.DeliveryDate)>'2026-12-11')
+          AND date(h.CommittedDeliveryDate)<=?""", (str(day),)))
+    materials = {m["item"] for m in plan["materials"]}
+    actual = []
+    for m in plan["materials"]:
+        for group in ("inbound", "alternatives"):
+            for r in m[group]:
+                assert r["item"] == m["item"] and r["overdue"] == (group == "inbound")
+                actual.append((r["line"], m["item"], r["po"], r["supplier"], r["units"], r["committed"],
+                               r["overdue"], r["shipmentUnits"]))
+    assert len(set(actual)) == len(actual) and set(actual) == {r for r in expected if r[1] in materials}
+    first = next((m for m in plan["materials"] if m["gap"] and (m["inbound"] or m["alternatives"])), None)
+    if first is None:
+        return 0
+    options = first["inbound"] + first["alternatives"]
+    trials = [(options[0], options[0]["units"])]
+    if day == MONDAY:
+        trials.extend((row, 50) for row in first["alternatives"][:2])
+    for row, qty in trials:
+        key = f"line:{row['line']}:{qty}"
+        preview = request("/packing/plan?" + urlencode(dict(shipDate=day, scenario=key)))
+        assert preview["scenario"] == key and preview["inventory"] == plan["inventory"]
+        case = preview["cases"][key]
+        assert (case["line"], case["released"], case["held"], case["short"]) == (
+            row["line"], qty, row["units"] - qty, 0)
+        extra = [("WHAT-IF-" + row["line"], str(day + timedelta(days=22)), qty)]
+        audit(preview, orders, day, eligible, extra, first["item"])
+        check_changes(plan, preview)
+        if day == MONDAY:
+            assert preview["ready"] == 140 and preview["changes"]["netReadyCents"] == 197458
+        if str(day) == "2026-12-29":
+            assert (first["item"], first["gap"], plan["ready"], preview["ready"]) == ("PART003",415,70,114)
+    if str(day) == "2026-12-23":
+        full = request("/packing/plan?shipDate=2026-12-23&scenario=full")
+        check_changes(plan, full)
+        assert (plan["ready"],full["ready"]) == (150,189)
+        assert full["changes"] == dict(newlyReady=55,backToWaiting=16,netReadyCents=420920)
+    return len(trials)
 
 
 def check_days(db):
@@ -183,7 +259,7 @@ def check_days(db):
         WHERE LocationId='LOC-WARE-001' AND Quantity+0>0 ORDER BY ExpirationDate,id"""):
         lots[part].append((key,end,n))
     assert len(lots) == 16
-    lookups = 0
+    lookups = trials = 0
     for i in range((END - START).days + 1):
         day = START + timedelta(days=i)
         eligible = {}
@@ -201,8 +277,10 @@ def check_days(db):
         plan = request(f"/packing/plan?shipDate={day}")
         assert plan["scenario"] == "stock"
         audit(plan, orders, day, eligible)
+        trials += check_inbound(db, plan, day, orders, eligible)
         if day == MONDAY:
             check_monday(orders, eligible, plan)
+    print(f"Audited {trials} custom lines, order value, both directions of reallocation and inbound identity.")
     print(f"Verified {lookups} item/date REST lookups and every order and lot on all 52 ship dates.")
 
 

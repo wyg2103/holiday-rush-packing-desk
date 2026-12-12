@@ -6,28 +6,40 @@ runtime=.packing-runtime
 mkdir -p "$runtime"/{dataset,webgateway/durable}
 gateway=https://raw.githubusercontent.com/intersystems-community/sco-community-setup-example/6e0119435e209739f59cb325ce68c5f5433b1f76/webgateway
 dataset=https://raw.githubusercontent.com/isc-chlangle/sc-developer-contest-setup/90f15b90705043aab2cd79092db925acc3604a62/dataset
-# Some WSL networks reset Linux TLS connections to raw.githubusercontent.com.
-# Windows curl can use the host's network path without disabling TLS checks.
+# A failed download must leave the working gateway and dataset intact.
 fetch_input() {
-  local source=$1 destination=$2
-  if ! "$transport" -fsSL --connect-timeout 12 --max-time 90 --retry 2 "$source" > "$destination"; then
+  local source=$1 destination=$2 expected=$3
+  local temp="$destination.part"
+  if [[ -f $destination ]] && [[ $(sha256sum "$destination" | cut -d' ' -f1) == "$expected" ]]; then
+    return
+  fi
+  local flags=(-fsSL --connect-timeout 12 --max-time 90 --speed-time 15 --speed-limit 100)
+  if ! "$transport" "${flags[@]}" --retry 1 "$source" > "$temp"; then
     if [[ -z ${WSL_DISTRO_NAME:-} || $transport != curl ]] || ! command -v curl.exe >/dev/null; then
       return 1
     fi
     echo "Retrying the pinned inputs through Windows curl." >&2
     transport=curl.exe
-    "$transport" -fsSL --connect-timeout 12 --max-time 90 --retry 2 "$source" > "$destination"
+    "$transport" "${flags[@]}" --retry 2 "$source" > "$temp"
   fi
+  printf '%s  %s\n' "$expected" "$temp" | sha256sum --check --status || {
+    echo "Input checksum mismatch for $destination" >&2
+    return 1
+  }
+  mv "$temp" "$destination"
 }
 transport=curl
-for name in CSP.conf CSP.ini; do
-  fetch_input "$gateway/$name" "$runtime/webgateway/$name"
-done
-for name in locations products productInventory suppliers purchaseOrders purchaseOrderLines supplyShipments supplyShipmentLines \
-            BOM salesOrders salesOrderLines salesShipments salesShipmentLines; do
-  fetch_input "$dataset/$name.csv" "$runtime/dataset/$name.csv"
-done
-python3 -B prepare.py "$runtime/dataset" > "$runtime/sample.json"
+while read -r hash path; do
+  case "$path" in
+    webgateway/*) source=$gateway ;;
+    dataset/*) source=$dataset ;;
+    *) echo "Unknown input $path" >&2; exit 1 ;;
+  esac
+  # WSL forwards standard input to Windows tools. Keep the manifest private to read.
+  fetch_input "$source/${path#*/}" "$runtime/$path" "$hash" </dev/null
+done < inputs.sha256
+python3 -B prepare.py "$runtime/dataset" > "$runtime/sample.json.part"
+mv "$runtime/sample.json.part" "$runtime/sample.json"
 # On the pinned SCO image the first boot can report a build-node change
 # and preserve a build journal. Finish that boot before a clean restart.
 # This also refreshes long-lived Embedded Python workers on an upgrade.
@@ -45,19 +57,26 @@ wait_for_sc() {
 }
 wait_for_sc
 docker exec "$container" mkdir -p /tmp/packing-desk
+docker cp Packing.Install.cls "$container:/tmp/packing-desk/"
+docker exec -i "$container" iris session IRIS -U SC <<'OBJECTSCRIPT' | tee "$runtime/restart.log"
+set sc=$system.OBJ.Load("/tmp/packing-desk/Packing.Install.cls","ck")
+if $system.Status.IsOK(sc) do ##class(Packing.Install).PrepareRestart()
+halt
+OBJECTSCRIPT
+grep -qx 'PACKING_RESTART_READY' "$runtime/restart.log"
 echo "Restarting the demo SCO once to load the application."
 docker compose stop -t 120 sco
-for file in Packing.Install.cls Packing.Receipt.cls Packing.ReceiptCube.cls Packing.Observation.cls Packing.WeatherCube.cls Packing.API.cls \
+for file in Packing.Receipt.cls Packing.ReceiptCube.cls Packing.Observation.cls Packing.WeatherCube.cls Packing.API.cls \
     Packing.WeatherProduction.cls Packing.WeatherService.cls Packing.WeatherOperation.cls Packing.Dashboard.cls \
     Packing.DispatchFact.cls Packing.DispatchCube.cls Packing.StockFact.cls Packing.StockCube.cls \
-    desk.py planning.py weather.py client.py dashboard.html desk.css desk.js "$runtime/sample.json"; do
+    desk.py planning.py weather.py client.py dashboard.html desk.css desk.js docs/mark.svg "$runtime/sample.json"; do
   docker cp "$file" "$container:/tmp/packing-desk/"
 done
+date -u +%s > "$runtime/install-start"
 docker compose up -d --wait --wait-timeout 180
 wait_for_sc
 docker exec -i -e PACKING_PASSWORD -e PACKING_CI_FIXTURES "$container" iris session IRIS -U SC <<'OBJECTSCRIPT' | tee "$runtime/install.log"
-set sc=$system.OBJ.Load("/tmp/packing-desk/Packing.Install.cls","ck")
-if $system.Status.IsOK(sc) do ##class(Packing.Install).Run()
+do ##class(Packing.Install).Run()
 halt
 OBJECTSCRIPT
 grep -qx 'PACKING_INSTALL_OK' "$runtime/install.log"

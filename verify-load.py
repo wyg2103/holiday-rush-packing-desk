@@ -164,18 +164,69 @@ def audit(accepted, auth):
         raise RuntimeError("Stored SCO observations, native issues or cube peak disagree with acknowledged writes")
 
 
+def dispatch_load(auth, seconds=60):
+    # Keep this out of the original 1/6/1-minute protocol. It runs on the populated database.
+    head = request("/packing/alerts", auth)
+    cursor = head["next"]
+    assert cursor and head["total"] > 20
+    collector = request("/packing/readings", auth)["collector"]
+    jobs = [
+        ("plan", "/packing/plan", lambda d: (d["ready"],d["waitingCents"]) == (117,197458)),
+        ("tradeoff", "/packing/plan?shipDate=2026-12-23&scenario=full",
+         lambda d: d["changes"] == dict(newlyReady=55,backToWaiting=16,netReadyCents=420920)),
+        ("line", "/packing/plan?shipDate=2026-12-29&scenario=line:b78908ef-5515-4f50-949d-a0eedda86a21-10:460",
+         lambda d: d["ready"] == 114 and d["changes"]["newlyReady"] == 44),
+        ("alerts", "/packing/alerts", lambda d: d == head),
+        ("cursor", "/packing/alerts?after=" + cursor, lambda d: len(d["issues"]) == 10
+         and d["total"] == head["total"] and d["issues"][0]["id"] > cursor and d["next"] == d["issues"][-1]["id"]),
+        ("readings", "/packing/readings", lambda d: len(d["issues"]) == 10 and
+         d["collector"]["attempts"] == collector["attempts"] and d["collector"]["receipt"] == collector["receipt"])
+    ]
+    start = monotonic()
+
+    def worker(i):
+        samples = defaultdict(list)
+        while monotonic() - start < seconds:
+            name, path, valid = jobs[i % len(jobs)]
+            i += 1
+            begin = monotonic()
+            result = request(path, auth)
+            samples[name].append(monotonic() - begin)
+            if not valid(result):
+                raise AssertionError(f"Wrong response under load: {name}")
+        return samples
+
+    metrics = defaultdict(list)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for batch in pool.map(worker, range(4)):
+            for name, values in batch.items():
+                metrics[name].extend(values)
+    elapsed = monotonic() - start
+    assert len(metrics) == len(jobs)
+    for name in sorted(metrics):
+        report("DISPATCH_ENDPOINT", dict(endpoint=name, correct=len(metrics[name]), **distribution(metrics[name])))
+    total = sum(map(len, metrics.values()))
+    report("DISPATCH_PHASE", dict(seconds=round(elapsed,2), readers=4, correct=total,
+                                  correct_per_s=round(total / elapsed,2), open_issues=head["total"]))
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--isolated", action="store_true", help="Use the local packing-120-load test project on 52775")
+    parser.add_argument("--isolated", action="store_true", help="Require a dedicated local verification project and matching loopback port")
     local = parser.parse_args().isolated
     if os.environ.get("PACKING_CI_FIXTURES") != "1":
         raise SystemExit("Use only a fresh fixture database")
     if local:
-        if (not re.fullmatch(r"packing-120-load[0-9]*", os.environ.get("COMPOSE_PROJECT_NAME", ""))
-                or BASE != "http://127.0.0.1:52775"
-                or subprocess.check_output(["docker", "compose", "port", "gateway", "80"],
-                                           text=True).strip() != "127.0.0.1:52775"):
-            raise SystemExit("Local load requires a dedicated packing-120-load gateway on 52775")
+        project = os.environ.get("COMPOSE_PROJECT_NAME", "")
+        if re.fullmatch(r"packing-120-load[0-9]*", project):
+            port = "52775"
+        elif re.fullmatch(r"packing-120-final-load[0-9]*", project):
+            port = "52778"
+        else:
+            raise SystemExit("Not a dedicated local load project")
+        gateway = subprocess.check_output(["docker", "compose", "port", "gateway", "80"], text=True).strip()
+        if BASE != "http://127.0.0.1:" + port or gateway != "127.0.0.1:" + port:
+            raise SystemExit("Unexpected local load gateway")
     elif (os.environ.get("GITHUB_ACTIONS") != "true"
           or os.environ.get("GITHUB_REF") != "refs/heads/verify-packing-regressions"):
         raise SystemExit("Use only the disposable verification-branch Actions database")
@@ -194,6 +245,7 @@ def main():
     audit(accepted, auth)
     if set(counts) != {"ok"}:
         raise RuntimeError("Unexpected responses during the load test; see LOAD_PHASE")
+    dispatch_load(auth)
 
 
 if __name__ == "__main__":

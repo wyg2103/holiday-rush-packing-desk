@@ -17,7 +17,7 @@ def lot(label, qty, expires="2027-02-01", item="A"):
 
 
 def order(key, needs, due="2026-12-14"):
-    return dict(order=key, needs=needs, due=due, baskets={"SKU": 1})
+    return dict(order=key, needs=needs, due=due, baskets={"SKU": 1}, valueCents=199)
 
 
 def plan(orders, stock, cases=None, case="stock"):
@@ -66,6 +66,26 @@ class Allocation(TestCase):
         self.assertEqual(base["ready"], 0)
         self.assertEqual(plan(orders, stock, cases, "bad"), {"error":"unknown_scenario"})
 
+    def test_preview_reallocates_another_part_and_reports_both_directions(self):
+        early = dict(order("early", {"A": 2, "B": 1}), valueCents=141)
+        late = dict(order("late", {"B": 1}), valueCents=251)
+        inbound = dict(item="A", line="ship-30", shipment="ship", units=3, committed=str(DAY), overdue=False)
+        source = dict(queue=[early, late], products={"A": "Candy", "B": "Box"}, recipes={}, cases={},
+                      inbound=[inbound, dict(inbound, line="future", committed="2026-12-15")])
+        stock = [lot("box", 1, item="B")]
+        before = dispatch_plan(source, stock, DAY)
+        self.assertEqual((before["ready"], before["waitingCents"], before["totalCents"]), (1, 141, 392))
+        self.assertEqual(before["materials"][0]["alternatives"], [inbound])
+        key = "line:ship-30:2"
+        after = dispatch_plan(source, stock, DAY, key)
+        self.assertEqual((after["ready"], after["waitingCents"], after["cases"][key]["held"]), (1, 251, 1))
+        self.assertEqual(after["changes"], dict(newlyReady=1, backToWaiting=1, netReadyCents=-110))
+        self.assertEqual([o["previousMissing"] for o in after["orders"]], [{"A": 2}, {}])
+        self.assertEqual(dispatch_plan(source, stock, DAY), before)
+        for bad in ("future:2", "other:1", "ship-30:4", "ship-30:0", "ship-30:-1", "ship-30:2.0",
+                    "ship-30:02", "ship-30:2:1", "ship-30:" + "9" * 5000):
+            self.assertEqual(dispatch_plan(source, stock, DAY, "line:" + bad), {"error": "unknown_scenario"})
+
     def test_fraction_or_incompatible_unit_cannot_round_up(self):
         for row in [lot("x", 2.5), dict(lot("x", 1), unit="Case")]:
             with self.subTest(row=row), self.assertRaisesRegex(ValueError, "whole Each"):
@@ -105,7 +125,8 @@ class ImportFacts(TestCase):
         line = dict(OrderId="O",ProductId="P",UoM="Each")
         rows = {
             "salesOrders": [order_row],
-            "salesOrderLines": [dict(line, ID="L", lineNumber="1", Quantity="5", Status="Active")],
+            "salesOrderLines": [dict(line, ID="L", lineNumber="1", Quantity="5", Status="Active",
+                                     Value="19.95", Currency="USD")],
             "salesShipments": [dict(ID="S", CustomerId="C", DestinationId="store",
                                     OriginId="W", Status="Shipped", ShipDate="2026-12-11")],
             "salesShipmentLines": [dict(line, ID=str(i), OrderLineId="L", ShipmentId="S",
@@ -117,6 +138,11 @@ class ImportFacts(TestCase):
             def build():
                 return sales_facts(None, {"P":"Basket", "A":"Candy"}, "W")[0]
             self.assertEqual(build()[0]["needs"], {"A":9})
+            self.assertEqual(build()[0]["valueCents"], 1197)
+            for value, currency in (("19.94", "USD"), ("19.95", "CAD"), ("NaN", "USD")):
+                with patch.dict(rows["salesOrderLines"][0], Value=value, Currency=currency):
+                    with self.assertRaisesRegex(ValueError, "unit price"):
+                        build()
             rows["salesShipments"][0]["ShipDate"] = "2026-12-12"
             self.assertEqual(build()[0]["needs"], {"A":15})
             rows["salesShipments"][0]["ShipDate"] = "2026-12-11"
@@ -129,8 +155,10 @@ class ImportFacts(TestCase):
 
     def test_inspection_file_matches_one_inbound_shipment(self):
         rows = read_rows(Path(__file__).parent, "receiving-scenarios")
-        inbound = [dict(shipment=rows[0]["shipment"], item="PART001", units=440)]
+        inbound = [dict(shipment=rows[0]["shipment"], item="PART001", units=440, line="line-30")]
         self.assertEqual(len(receiving_cases(rows, inbound)), 5)
+        with self.assertRaisesRegex(ValueError, "inbound stock"):
+            receiving_cases(rows, inbound * 2)
         for broken in (rows[1:], rows + rows[:1], [dict(rows[0], quantity="441"), *rows[1:]],
                        [dict(rows[0], inspection="unknown"), *rows[1:]]):
             with self.assertRaises(ValueError):

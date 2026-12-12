@@ -3,8 +3,7 @@ Class Packing.WeatherOperation Extends Ens.BusinessOperation
 Method Store(input As Ens.StringContainer, Output output As Ens.StringContainer) As %Status
 {
     set result=##class(Packing.API).StoreWeather(input.StringValue)
-    set receipt=##class(%DynamicObject).%FromJSON(result)
-    if receipt.%IsDefined("error") { quit $$$ERROR($$$GeneralError,receipt.error) }
+    // Return the structured rejection to the service so it can report the cause.
     set output=##class(Ens.StringContainer).%New()
     set output.StringValue=result
     quit $$$OK

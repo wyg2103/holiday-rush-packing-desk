@@ -4,6 +4,7 @@ XData UrlMap
 {
 <Routes>
   <Route Url="/" Method="GET" Call="Home"/>
+  <Route Url="/mark" Method="GET" Call="Mark"/>
   <Route Url="/style" Method="GET" Call="Styles"/>
   <Route Url="/script" Method="GET" Call="Script"/>
   <Route Url="/warehouse" Method="GET" Call="Warehouse"/>
@@ -20,6 +21,11 @@ XData UrlMap
 ClassMethod Home() As %Status
 {
     quit ..Asset("dashboard.html","text/html")
+}
+
+ClassMethod Mark() As %Status
+{
+    quit ..Asset("mark.svg","image/svg+xml")
 }
 
 ClassMethod Styles() As %Status

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Packing Desk · CrunchCo Distribution</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='9' fill='%23113832'/%3E%3Cpath d='M20 5L34 13L20 21L6 13Z' fill='%23ffc584'/%3E%3Cpath d='M6 16L19 24V37L6 29ZM34 16L22 24V37L34 29Z' fill='%23b7f1cd'/%3E%3C/svg%3E">
+  <link rel="icon" href="mark" type="image/svg+xml">
   <link rel="stylesheet" href="style">
   <script src="script" defer></script>
 </head>
@@ -22,11 +22,7 @@
 <header>
   <div class="wrap top">
     <a class="brand" href="#dispatch">
-      <svg class="mark" viewBox="0 0 40 42" aria-hidden="true">
-        <path fill="#ffbf79" d="m1 11 8-5 18 10-8 5zM12 4l8-4 18 10-8 5z"/>
-        <path fill="#fff7dc" d="m1 14 17 10v17L1 31z"/>
-        <path fill="#9cdec4" d="m21 24 7-4v8l4-2v-8l7-4v17L21 41z"/>
-      </svg>
+      <img class="mark" src="mark" alt="" width="40" height="40">
       Packing Desk
     </a>
     <nav aria-label="Warehouse sections">
@@ -71,6 +67,7 @@
         <article class="action panel">
           <div class="bar"><span class="kicker" id="priority">First call</span><span class="badge" id="waiting"></span></div>
           <h2 id="priorityTitle"></h2>
+          <div class="balance"><strong id="waitingValue"></strong> <span id="balanceNote"></span></div>
           <p id="decision"></p>
           <a id="trackRecord" href="#suppliers" hidden></a>
           <div class="scale" aria-hidden="true"><i id="physicalBar"></i><i id="extraBar"></i></div>
@@ -80,10 +77,20 @@
         <article class="simulator panel">
           <div class="bar"><span class="kicker"><svg><use href="#sliders"/></svg> Receipt simulator</span><span class="preview" id="mode">Stock only</span></div>
           <h2 id="simTitle">Test an inbound delivery</h2>
+          <select id="line" aria-label="Choose a short item and inbound shipment line"></select>
           <p id="simPart"></p>
           <div id="cases" role="group" aria-label="Simulate accepted units"></div>
           <div id="impact" role="status"></div>
-          <details id="inspections"><summary>Inspect sample lots</summary><div id="inspectionRows"></div></details>
+          <details id="inspections">
+            <summary>Set a quantity or inspect lots</summary>
+            <form id="release">
+              <label for="units">Assume QA clears</label>
+              <input id="units" type="number" min="1" step="1" required>
+              <button type="submit">Preview</button>
+            </form>
+            <small id="assumptions"></small>
+            <div id="inspectionRows"></div>
+          </details>
         </article>
       </div>
       <article class="panel queue" id="queue">
@@ -93,6 +100,14 @@
             <button data-filter="waiting" aria-pressed="true">Waiting</button>
             <button data-filter="ready" aria-pressed="false">Ready</button>
             <button data-filter="all" aria-pressed="false">All</button>
+          </div>
+        </div>
+        <div id="changes" hidden>
+          <strong id="net"></strong>
+          <div id="changeFilters" role="group" aria-label="Compare with stock only">
+            <button data-filter="newlyReady"></button>
+            <button data-filter="backToWaiting"></button>
+            <button data-filter="unchanged"></button>
           </div>
         </div>
         <div class="bar queue-search">
@@ -122,6 +137,7 @@
         <h2>Shelf life on the ship date</h2>
         <div id="bands"></div>
         <p id="cutoff" class="muted"></p>
+        <div id="labelChecks"></div>
       </article>
     </div>
     <article class="panel">
@@ -162,10 +178,23 @@
         <span class="kicker">SCO Issue Management</span><h2>Open investigations</h2>
         <p id="alertNote" role="status"></p>
         <div id="openIssues"></div>
-        <button id="moreIssues" hidden>Show older queue entries</button>
+        <button id="moreIssues" hidden>Show next 10</button>
+        <button id="retryIssues" hidden>Retry open issues</button>
         <p class="muted">Oldest observation first. Open the native record for its details. Complete the investigation in SCO.</p>
       </article>
     </div>
+    <article class="panel" id="collector">
+      <div class="bar"><h2>Automatic collection</h2><span class="kicker">SCO production · every 15 min</span></div>
+      <p id="feedStatus" role="status"></p>
+      <div class="health">
+        <div>
+          <strong id="pollTotals"></strong>
+          <p id="pollTimes"></p>
+          <small>Automatic attempts only. A manual reading or demo replay cannot clear a collection failure.</small>
+        </div>
+        <div id="pollChart" aria-label="Failed automatic polls by cause"></div>
+      </div>
+    </article>
     <article class="panel">
       <div class="bar"><h2>Recent activity</h2><span class="kicker">Last 10 created</span></div>
       <p class="muted">Includes completed investigations and clearly marked demo data.</p>

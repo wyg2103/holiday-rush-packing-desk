@@ -2,7 +2,10 @@
 import argparse
 from datetime import datetime
 import json
+import time
+import urllib.error
 import urllib.parse
+from http.client import HTTPException
 import urllib.request
 
 from client import request
@@ -14,8 +17,28 @@ def fetch_current(warehouse):
     url = "https://api.open-meteo.com/v1/forecast?" + params
     with urllib.request.urlopen(url, timeout=20) as response:
         observation = json.load(response)
+    if not isinstance(observation, dict):
+        raise ValueError("Expected a weather object")
     observation["source"] = "Open-Meteo"
     return observation
+
+
+def automatic_input(warehouse):
+    """Return a bounded message or a stable failure category to the SCO service."""
+    for attempt in range(2):
+        try:
+            body = json.dumps(fetch_current(warehouse), allow_nan=False)
+            return body if len(body) <= 8192 else "invalid"
+        except urllib.error.HTTPError as exc:
+            exc.close()
+            return "provider"
+        except (OSError, HTTPException):
+            if attempt:
+                return "network"
+            # DNS can still be coming up after the first container restart.
+            time.sleep(2)
+        except (ValueError, TypeError, RecursionError):
+            return "invalid"
 
 
 def ingest(replay):

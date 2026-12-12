@@ -1,8 +1,7 @@
 name: Judge clean install
 on:
   push:
-    branches: [verify-packing-regressions]
-    paths: [.github/workflows/judge-install.yml]
+    branches: [verify-packing-regressions, main]
 
 permissions:
   contents: read
@@ -12,12 +11,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Clone the candidate and follow the public installation steps
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Follow the public installation steps at the exact pushed revision
         shell: bash
         run: |
           set -euo pipefail
-          git clone --branch verify-packing-regressions https://github.com/wyg2103/holiday-rush-packing-desk.git
-          cd holiday-rush-packing-desk
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           export PACKING_USER=SuperUser
           export PACKING_PASSWORD="$(openssl rand -hex 24)"

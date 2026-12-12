@@ -44,14 +44,20 @@ def seed():
         # The native pivots describe the Monday baseline, never a user's preview.
         day = date.fromisoformat(source["defaultDay"])
         stock = inventory()
+        # Refresh only our derived snapshots. An upsert alone leaves phantom lots
+        # after a reservation takes the last free unit, or orders leave the queue.
+        # Embedded SQL raises on an empty DELETE (SQLCODE 100) at first install.
+        for table in ("Packing.StockFact", "Packing.DispatchFact"):
+            if rows("SELECT TOP 1 ID FROM " + table):
+                iris.sql.exec("DELETE FROM " + table)
         for row in stock:
             iris.sql.exec(
-                "INSERT OR UPDATE INTO Packing.StockFact (InventoryKey,StockBand,Units) VALUES (?,?,?)",
+                "INSERT INTO Packing.StockFact (InventoryKey,StockBand,Units) VALUES (?,?,?)",
                 row["inventoryId"], stock_status(row, day), row["available"])
         for order in dispatch_plan(source, stock, day)["orders"]:
             waiting = bool(order["missing"])
             iris.sql.exec(
-                "INSERT OR UPDATE INTO Packing.DispatchFact (OrderKey,Outcome,Baskets,ReadyScore) VALUES (?,?,?,?)",
+                "INSERT INTO Packing.DispatchFact (OrderKey,Outcome,Baskets,ReadyScore) VALUES (?,?,?,?)",
                 order["order"], "Waiting" if waiting else "Ready", sum(order["baskets"].values()),
                 0 if waiting else 100)
         iris.tcommit()
@@ -66,7 +72,7 @@ def shipping_cutoff(ship):
 
 def lot_record(row):
     uid, number, product, units, uom, expiry = row
-    return dict(inventoryId=uid, lot=number or None, product=product, available=float(units),
+    return dict(inventoryId=uid, lot=number if (number or "").strip() else None, product=product, available=float(units),
                 unit=uom, expires=str(expiry)[:10] if expiry else None)
 
 
@@ -95,12 +101,18 @@ def eligible_lot(item, day):
     ship = ship_date(day)
     if isinstance(ship, dict):
         return ship
-    result = rows(
-        "SELECT TOP 1 " + LOT_COLUMNS + AVAILABLE_STOCK +
-        " AND productId=? AND expirationDate>=? ORDER BY expirationDate,uid", WAREHOUSE, item, shipping_cutoff(ship))
+    query = "SELECT TOP 1 " + LOT_COLUMNS + AVAILABLE_STOCK + " AND productId=? AND expirationDate>=?"
+    order = " ORDER BY expirationDate,uid"
+    params = (WAREHOUSE, item, shipping_cutoff(ship))
+    result = rows(query + order, *params)
     if not result:
         return {"error": "no_eligible_lot", "product": item, "shipDate": day}
     lot = lot_record(result[0])
+    if not lot["lot"]:
+        # Preserve the explicit null-label response when there is nothing pickable.
+        # Otherwise an untraceable lot must never hide a usable one.
+        candidates = rows(query.replace("TOP 1 ", "") + order, *params)
+        lot = next((lot_record(row) for row in candidates if (row[1] or "").strip()), lot)
     lot.update(shipDate=day, remainingDays=(date.fromisoformat(lot["expires"])-ship).days)
     return lot
 
@@ -148,8 +160,10 @@ def humidity(payload):
             # A retry keeps its original link even if an operator has since closed it.
             issue_id = existing[0][1] if existing else uid
             if not existing:
+                # A later observation may already exist when a delayed reading arrives.
                 previous = rows("SELECT TOP 1 Observed,IssueUid,Humidity FROM Packing.Observation "
-                                "WHERE Site=? AND SourceName=? ORDER BY Observed DESC", WAREHOUSE, source)
+                                "WHERE Site=? AND SourceName=? AND Observed<? ORDER BY Observed DESC",
+                                WAREHOUSE, source, stamp.isoformat(timespec="minutes"))
                 if previous and float(previous[0][2]) >= LIMIT and previous[0][1] and (
                         stamp - datetime.fromisoformat(previous[0][0]) == timedelta(minutes=15)):
                     prior_id = previous[0][1]
@@ -209,6 +223,46 @@ def recent_issues():
         "ORDER BY recordCreatedTime DESC,uid DESC", WAREHOUSE)]
 
 
+POLL_ERRORS = ("network", "provider", "invalid", "store")
+
+
+def record_poll(outcome, receipt):
+    # One service worker writes one atomic summary per completed automatic poll.
+    # Manual uploads, message retries inside the operation and replays never count.
+    if outcome not in (*POLL_ERRORS, "success"):
+        raise ValueError("Unrecognized collection outcome")
+    state = iris.gref("^PackingDesk")
+    stats = json.loads(state["pollStats"])
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    stats["lastAttempt"] = now
+    stats["outcome"] = outcome
+    stats[outcome] = stats.get(outcome, 0) + 1
+    if outcome == "success":
+        stats["lastSuccess"] = now
+        stats["receipt"] = json.loads(receipt)
+    else:
+        stats["lastFailure"] = now
+        stats["reason"] = outcome
+    state["pollStats"] = json.dumps(stats, separators=(",", ":"))
+
+
+def collector_state():
+    stats = json.loads(iris.gref("^PackingDesk")["pollStats"])
+    errors = {key: stats.get(key, 0) for key in POLL_ERRORS}
+    failed = sum(errors.values())
+    ok = stats.get("success", 0)
+    receipt = stats.get("receipt")
+    age = None
+    if receipt:
+        observed = datetime.fromisoformat(receipt["time"]).replace(tzinfo=timezone.utc)
+        now = datetime.now(timezone.utc)
+        age = int((now - observed).total_seconds() // 60)
+    return dict(attempts=ok + failed, successes=ok, failed=failed, errors=errors,
+                lastAttempt=stats.get("lastAttempt"), lastSuccess=stats.get("lastSuccess"),
+                lastFailure=stats.get("lastFailure"), reason=stats.get("reason"), outcome=stats.get("outcome"),
+                receipt=receipt, ageMinutes=age, stale=age is None or age >= 30 or age < -15)
+
+
 def weather_state():
     def latest(source):
         observations = rows("SELECT TOP 1 Observed,Humidity,IssueUid FROM Packing.Observation "
@@ -225,6 +279,7 @@ def weather_state():
         observed = datetime.fromisoformat(live["time"]).replace(tzinfo=timezone.utc)
         age = int((datetime.now(timezone.utc) - observed).total_seconds() // 60)
     return dict(weather=live or replay, replay=replay, liveAgeMinutes=age, issues=recent_issues(),
+                collector=collector_state(),
                 stale=age is not None and (age >= 30 or age < -15))
 
 
