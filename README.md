@@ -2,6 +2,8 @@
 
 **TL;DR** — On Monday, Sam can pack 117 of 140 orders. The other 23 represent **$1,974.58 in unshipped orders**. Call Cocoa Ridge and ask whether 50 candy cane packs can clear inspection. Try 49, then 50, and see the exact order that changes. Holiday Rush Packing Desk runs in InterSystems Supply Chain Orchestrator (SCO). It combines purchase receipts, order balances, recipes and lot expiry with native Business KPIs, a warehouse dashboard and live humidity issues. Every receipt preview is read-only.
 
+**[Watch the demo (3:21)](https://youtu.be/9SJ_O3PwwfY)** — Follow the last order from the waiting queue to a shelf lot. This SCO screen recording includes English captions and synthesized English narration.
+
 ![Dispatch plan showing the Monday stock shortfall and the receipt simulator](docs/dispatch.png)
 
 **Optional Power BI walkthrough for Windows.** After installing on port `52773`, [open the two-page report](power-bi/README.md) to compare supplier history with overdue shipments and trace the orders affected by each inspection decision. The SCO dashboard runs without Power BI.
@@ -159,4 +161,4 @@ The application and original QA scenarios are [MIT licensed](LICENSE). The [star
 | Complete the Survey | Submitted the [SCO participant questionnaire](https://forms.cloud.microsoft/r/AGuRKF5Jpn) on 12 December 2026 with the [Open Exchange entry](https://openexchange.intersystems.com/package/Holiday-Rush-Packing-Desk) as the project link. | + |
 | First Article on Developer Community | | |
 | Second Article on Developer Community | | |
-| Video | | |
+| Video | [Can Sam pack all 140 orders on Monday? (3:21)](https://youtu.be/9SJ_O3PwwfY) Sam checks supplier receipts, lot expiry and a humidity alert, then compares 49 and 50 packs to decide which orders can ship. | + |
