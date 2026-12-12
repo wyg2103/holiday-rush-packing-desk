@@ -1,0 +1,8 @@
+# Local Power BI Desktop state and generated item metadata
+.pbi/
+.platform
+Packing.SemanticModel/diagramLayout.json
+
+# Local exports can contain imported rows or connection details
+*.pbix
+*.pbit

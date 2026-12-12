@@ -1,0 +1,582 @@
+{
+  "name": "SemanticModel",
+  "compatibilityLevel": 1601,
+  "model": {
+    "culture": "en-US",
+    "sourceQueryCulture": "en-US",
+    "defaultPowerBIDataSourceVersion": "powerBI_V3",
+    "tables": [
+      {
+        "name": "Suppliers",
+        "lineageTag": "887cc244-d71b-51ea-a980-a2e51304fc52",
+        "columns": [
+          {
+            "name": "SupplierID",
+            "sourceColumn": "SupplierID",
+            "dataType": "string",
+            "summarizeBy": "none",
+            "lineageTag": "9a5554ae-2008-523d-b758-33e4f0706860"
+          },
+          {
+            "name": "Supplier",
+            "sourceColumn": "Supplier",
+            "dataType": "string",
+            "summarizeBy": "none",
+            "lineageTag": "b99d15ff-b625-5e11-8fee-7aa47727c42d"
+          },
+          {
+            "name": "Due",
+            "sourceColumn": "Due",
+            "dataType": "int64",
+            "summarizeBy": "none",
+            "lineageTag": "df0f103c-0ae8-5f6e-ae1e-c2300b3ea8ee",
+            "formatString": "#,0"
+          },
+          {
+            "name": "OnTime",
+            "sourceColumn": "OnTime",
+            "dataType": "int64",
+            "summarizeBy": "none",
+            "lineageTag": "b96904e0-1247-51e5-8e35-5575cfc09d98",
+            "formatString": "#,0"
+          },
+          {
+            "name": "Split",
+            "sourceColumn": "Split",
+            "dataType": "int64",
+            "summarizeBy": "none",
+            "lineageTag": "09b0fd70-8a0c-5bd9-920d-1acc4a632d89",
+            "formatString": "#,0"
+          },
+          {
+            "name": "Incomplete",
+            "sourceColumn": "Incomplete",
+            "dataType": "int64",
+            "summarizeBy": "none",
+            "lineageTag": "daaa84e5-5082-5a4a-a59f-405259773bb3",
+            "formatString": "#,0"
+          },
+          {
+            "name": "Promised",
+            "sourceColumn": "Promised",
+            "dataType": "int64",
+            "summarizeBy": "none",
+            "lineageTag": "f3fa6c04-9c9e-5000-a520-e4befd865f9b",
+            "formatString": "#,0"
+          },
+          {
+            "name": "Kept",
+            "sourceColumn": "Kept",
+            "dataType": "int64",
+            "summarizeBy": "none",
+            "lineageTag": "83584181-51ea-565e-879b-da3e86e37bff",
+            "formatString": "#,0"
+          }
+        ],
+        "measures": [
+          {
+            "name": "PO on time",
+            "expression": "DIVIDE(SUM('Suppliers'[OnTime]), SUM('Suppliers'[Due]))",
+            "formatString": "0.0%",
+            "lineageTag": "94a6cb01-2a88-5626-a9da-89a4bd8291ed"
+          },
+          {
+            "name": "Shipment on time",
+            "expression": "DIVIDE(SUM('Suppliers'[Kept]), SUM('Suppliers'[Promised]))",
+            "formatString": "0.0%",
+            "lineageTag": "c19ed8c8-7e82-5b4b-87e8-9ed922328a35"
+          },
+          {
+            "name": "POs due",
+            "expression": "SUM('Suppliers'[Due])",
+            "formatString": "#,0",
+            "lineageTag": "26c3c7cd-0f08-5639-a06a-85fb158dfdee"
+          },
+          {
+            "name": "Split POs",
+            "expression": "SUM('Suppliers'[Split])",
+            "formatString": "#,0",
+            "lineageTag": "5f94929c-6e47-5aef-8485-5e5e578ad7a6"
+          },
+          {
+            "name": "Still short",
+            "expression": "SUM('Suppliers'[Incomplete])",
+            "formatString": "#,0",
+            "lineageTag": "4e1dceea-4985-531c-92e3-1be62a097295"
+          },
+          {
+            "name": "Late or short",
+            "expression": "SUM('Suppliers'[Due]) - SUM('Suppliers'[OnTime])",
+            "formatString": "#,0",
+            "lineageTag": "c77ed00c-c7dc-57b0-9d99-e56efaf47083"
+          },
+          {
+            "name": "Late deliveries",
+            "expression": "SUM('Suppliers'[Due]) - SUM('Suppliers'[OnTime]) - SUM('Suppliers'[Incomplete])",
+            "formatString": "#,0",
+            "lineageTag": "d71e2c29-7ea6-5613-9ec8-0109dd9a2ab4"
+          },
+          {
+            "name": "Missed promises",
+            "expression": "SUM('Suppliers'[Promised]) - SUM('Suppliers'[Kept])",
+            "formatString": "#,0",
+            "lineageTag": "bd28e47b-ef95-5e29-b0ed-738070d2ffa2"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Suppliers",
+            "mode": "import",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Raw = Json.Document(Web.Contents(\"http://127.0.0.1:52873/\", [Timeout=#duration(0,0,1,0)])),",
+                "    Rows = Table.FromRecords(Raw[Suppliers]),",
+                "    Typed = Table.TransformColumnTypes(Rows, {{\"SupplierID\", type text}, {\"Supplier\", type text}, {\"Due\", Int64.Type}, {\"OnTime\", Int64.Type}, {\"Split\", Int64.Type}, {\"Incomplete\", Int64.Type}, {\"Promised\", Int64.Type}, {\"Kept\", Int64.Type}}, \"en-US\")",
+                "in",
+                "    Typed"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "Inbound",
+        "lineageTag": "271b558c-2047-5c8a-b6ed-f09cc09bd840",
+        "columns": [
+          {
+            "name": "SupplierID",
+            "sourceColumn": "SupplierID",
+            "dataType": "string",
+            "summarizeBy": "none",
+            "lineageTag": "76986306-2b39-56e4-9f96-18677c31f529"
+          },
+          {
+            "name": "Vendor",
+            "sourceColumn": "Vendor",
+            "dataType": "string",
+            "summarizeBy": "none",
+            "lineageTag": "4ba7ef95-fc1e-517e-9235-64022cc51c3e"
+          },
+          {
+            "name": "Priority",
+            "sourceColumn": "Priority",
+            "dataType": "string",
+            "summarizeBy": "none",
+            "lineageTag": "4d2d2c87-a733-574b-9564-036afd6d7b5c"
+          },
+          {
+            "name": "PromisedOn",
+            "sourceColumn": "PromisedOn",
+            "dataType": "string",
+            "summarizeBy": "none",
+            "lineageTag": "d3bc9403-0a64-50cf-93fa-208cb287629d"
+          },
+          {
+            "name": "PO",
+            "sourceColumn": "PO",
+            "dataType": "string",
+            "summarizeBy": "none",
+            "lineageTag": "2f1f7f44-5fc5-5e86-afdd-446226b5acca"
+          },
+          {
+            "name": "Shipment",
+            "sourceColumn": "Shipment",
+            "dataType": "string",
+            "summarizeBy": "none",
+            "lineageTag": "d906482b-aa5e-5d1e-8434-7c78e9716192"
+          },
+          {
+            "name": "Line",
+            "sourceColumn": "Line",
+            "dataType": "string",
+            "summarizeBy": "none",
+            "lineageTag": "fb7efc47-ae4a-51b5-b65e-2895ed68e438"
+          },
+          {
+            "name": "Units",
+            "sourceColumn": "Units",
+            "dataType": "int64",
+            "summarizeBy": "none",
+            "lineageTag": "effee27f-b45c-53e0-adf1-5a000f8ead42",
+            "formatString": "#,0"
+          },
+          {
+            "name": "LoadUnits",
+            "sourceColumn": "LoadUnits",
+            "dataType": "int64",
+            "summarizeBy": "none",
+            "lineageTag": "194662fc-7617-5b21-ad04-41c5fc6c2fa3",
+            "formatString": "#,0"
+          },
+          {
+            "name": "Overdue",
+            "sourceColumn": "Overdue",
+            "dataType": "int64",
+            "summarizeBy": "none",
+            "lineageTag": "67cfd444-c2b6-5f5c-8b92-b77a36be286f",
+            "formatString": "#,0"
+          }
+        ],
+        "measures": [
+          {
+            "name": "Call first",
+            "expression": "COALESCE(SUM('Inbound'[Overdue]), 0)",
+            "formatString": "#,0",
+            "lineageTag": "3c10904e-15b5-5f96-b61e-6a0f983fdaf7"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Inbound",
+            "mode": "import",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Raw = Json.Document(Web.Contents(\"http://127.0.0.1:52873/\", [Timeout=#duration(0,0,1,0)])),",
+                "    Rows = Table.FromRecords(Raw[Inbound]),",
+                "    Typed = Table.TransformColumnTypes(Rows, {{\"SupplierID\", type text}, {\"Vendor\", type text}, {\"Priority\", type text}, {\"PromisedOn\", type text}, {\"PO\", type text}, {\"Shipment\", type text}, {\"Line\", type text}, {\"Units\", Int64.Type}, {\"LoadUnits\", Int64.Type}, {\"Overdue\", Int64.Type}}, \"en-US\")",
+                "in",
+                "    Typed"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "Scenarios",
+        "lineageTag": "ba9b5b0b-ff12-504b-a3e2-e13511343ec6",
+        "columns": [
+          {
+            "name": "Choice",
+            "sourceColumn": "Choice",
+            "dataType": "string",
+            "summarizeBy": "none",
+            "lineageTag": "e52af495-40bd-5bcf-b529-182fc50c0780"
+          },
+          {
+            "name": "ShipDay",
+            "sourceColumn": "ShipDay",
+            "dataType": "string",
+            "summarizeBy": "none",
+            "lineageTag": "b16c28df-b269-5af1-b9ed-b95a95368e1f"
+          },
+          {
+            "name": "Part",
+            "sourceColumn": "Part",
+            "dataType": "string",
+            "summarizeBy": "none",
+            "lineageTag": "2d6cc71d-6b96-5f76-bb2f-535b39fd21c8"
+          },
+          {
+            "name": "FirstExpiry",
+            "sourceColumn": "FirstExpiry",
+            "dataType": "string",
+            "summarizeBy": "none",
+            "lineageTag": "e60b3b75-2056-5876-b99b-e087ce18f009"
+          },
+          {
+            "name": "Demand",
+            "sourceColumn": "Demand",
+            "dataType": "int64",
+            "summarizeBy": "none",
+            "lineageTag": "e388df81-f8c8-52f7-8fa8-c4dcee5cc28b",
+            "formatString": "#,0"
+          },
+          {
+            "name": "Available",
+            "sourceColumn": "Available",
+            "dataType": "int64",
+            "summarizeBy": "none",
+            "lineageTag": "31c6ad08-5d55-5810-83f6-9dc91bc02bfd",
+            "formatString": "#,0"
+          },
+          {
+            "name": "Gap",
+            "sourceColumn": "Gap",
+            "dataType": "int64",
+            "summarizeBy": "none",
+            "lineageTag": "6c13533a-8cc2-525b-a159-8c1432ea9a2f",
+            "formatString": "#,0"
+          },
+          {
+            "name": "Released",
+            "sourceColumn": "Released",
+            "dataType": "int64",
+            "summarizeBy": "none",
+            "lineageTag": "d94c37f8-6113-53cd-8ba7-6a50e3fad619",
+            "formatString": "#,0"
+          },
+          {
+            "name": "Held",
+            "sourceColumn": "Held",
+            "dataType": "int64",
+            "summarizeBy": "none",
+            "lineageTag": "7e216503-c3f9-5de8-af99-d8ddcb5a5c36",
+            "formatString": "#,0"
+          },
+          {
+            "name": "ShortDated",
+            "sourceColumn": "ShortDated",
+            "dataType": "int64",
+            "summarizeBy": "none",
+            "lineageTag": "d5fcd1d1-2017-51ca-b64a-097f0e42399a",
+            "formatString": "#,0"
+          },
+          {
+            "name": "Ready",
+            "sourceColumn": "Ready",
+            "dataType": "int64",
+            "summarizeBy": "none",
+            "lineageTag": "8b25eb03-eb03-5d3f-8a70-d0103a505020",
+            "formatString": "#,0"
+          },
+          {
+            "name": "Waiting",
+            "sourceColumn": "Waiting",
+            "dataType": "int64",
+            "summarizeBy": "none",
+            "lineageTag": "058511de-bc7f-56b6-8230-a220b8e163f6",
+            "formatString": "#,0"
+          },
+          {
+            "name": "Gained",
+            "sourceColumn": "Gained",
+            "dataType": "int64",
+            "summarizeBy": "none",
+            "lineageTag": "8a9e29f3-e28f-5da1-b6c2-2abf93d70e0c",
+            "formatString": "#,0"
+          },
+          {
+            "name": "Lost",
+            "sourceColumn": "Lost",
+            "dataType": "int64",
+            "summarizeBy": "none",
+            "lineageTag": "25d3fa0a-ef43-50ed-80cb-e0fa60567365",
+            "formatString": "#,0"
+          },
+          {
+            "name": "NetCents",
+            "sourceColumn": "NetCents",
+            "dataType": "int64",
+            "summarizeBy": "none",
+            "lineageTag": "b3c9386c-1b20-5833-bbbb-0677b77b33ca",
+            "formatString": "#,0"
+          },
+          {
+            "name": "WaitingCents",
+            "sourceColumn": "WaitingCents",
+            "dataType": "int64",
+            "summarizeBy": "none",
+            "lineageTag": "bfcbc807-9830-5f9b-aec1-8671b06914be",
+            "formatString": "#,0"
+          }
+        ],
+        "measures": [
+          {
+            "name": "Ready orders",
+            "expression": "SELECTEDVALUE('Scenarios'[Ready])",
+            "formatString": "#,0",
+            "lineageTag": "6c3c5acc-4ef2-5182-98c1-8d8606b0d879"
+          },
+          {
+            "name": "Waiting orders",
+            "expression": "SELECTEDVALUE('Scenarios'[Waiting])",
+            "formatString": "#,0",
+            "lineageTag": "99510cf1-1110-5540-9089-fdec22ae8ec4"
+          },
+          {
+            "name": "Newly ready",
+            "expression": "SELECTEDVALUE('Scenarios'[Gained])",
+            "formatString": "#,0",
+            "lineageTag": "8aaf4f43-9508-55f5-ad66-38e2d5fe3ac6"
+          },
+          {
+            "name": "Back to waiting",
+            "expression": "SELECTEDVALUE('Scenarios'[Lost])",
+            "formatString": "#,0",
+            "lineageTag": "89b6a160-f72a-527e-875b-0bcb16553308"
+          },
+          {
+            "name": "Passed QA",
+            "expression": "SELECTEDVALUE('Scenarios'[Released])",
+            "formatString": "#,0",
+            "lineageTag": "7875dad6-e8d5-53af-aa47-cc1f96692a94"
+          },
+          {
+            "name": "On hold",
+            "expression": "SELECTEDVALUE('Scenarios'[Held])",
+            "formatString": "#,0",
+            "lineageTag": "d2c37361-72f0-5435-89ea-99a93eee3eed"
+          },
+          {
+            "name": "Too short",
+            "expression": "SELECTEDVALUE('Scenarios'[ShortDated])",
+            "formatString": "#,0",
+            "lineageTag": "ec41e4f1-c3ce-58e2-b007-94be6383fc9d"
+          },
+          {
+            "name": "Units short",
+            "expression": "SELECTEDVALUE('Scenarios'[Gap])",
+            "formatString": "#,0",
+            "lineageTag": "e44b79ed-7758-58a4-9ad9-211c6b09cb2b"
+          },
+          {
+            "name": "Net orders",
+            "expression": "IF(HASONEVALUE('Scenarios'[Choice]), [Newly ready] - [Back to waiting])",
+            "formatString": "#,0",
+            "lineageTag": "8f133923-74c5-537b-a3d3-6258f0fb8a5b"
+          },
+          {
+            "name": "Net ready USD",
+            "expression": "DIVIDE(SELECTEDVALUE('Scenarios'[NetCents]), 100)",
+            "formatString": "\"$\"#,0.00;(\"$\"#,0.00);\"$\"0.00",
+            "lineageTag": "87a215d8-0d31-559f-b8d9-a8391b591282"
+          },
+          {
+            "name": "Waiting USD",
+            "expression": "DIVIDE(SELECTEDVALUE('Scenarios'[WaitingCents]), 100)",
+            "formatString": "\"$\"#,0.00;(\"$\"#,0.00);\"$\"0.00",
+            "lineageTag": "90d8160c-34e5-5bb9-9419-1ed251bf1b8f"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Scenarios",
+            "mode": "import",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Raw = Json.Document(Web.Contents(\"http://127.0.0.1:52873/\", [Timeout=#duration(0,0,1,0)])),",
+                "    Rows = Table.FromRecords(Raw[Scenarios]),",
+                "    Typed = Table.TransformColumnTypes(Rows, {{\"Choice\", type text}, {\"ShipDay\", type text}, {\"Part\", type text}, {\"FirstExpiry\", type text}, {\"Demand\", Int64.Type}, {\"Available\", Int64.Type}, {\"Gap\", Int64.Type}, {\"Released\", Int64.Type}, {\"Held\", Int64.Type}, {\"ShortDated\", Int64.Type}, {\"Ready\", Int64.Type}, {\"Waiting\", Int64.Type}, {\"Gained\", Int64.Type}, {\"Lost\", Int64.Type}, {\"NetCents\", Int64.Type}, {\"WaitingCents\", Int64.Type}}, \"en-US\")",
+                "in",
+                "    Typed"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "Movements",
+        "lineageTag": "3d81c8e4-f797-5b44-a4df-4597494fa45a",
+        "columns": [
+          {
+            "name": "Choice",
+            "sourceColumn": "Choice",
+            "dataType": "string",
+            "summarizeBy": "none",
+            "lineageTag": "2c2b9726-fd1c-5131-ad88-997eb2eda51b"
+          },
+          {
+            "name": "Action",
+            "sourceColumn": "Action",
+            "dataType": "string",
+            "summarizeBy": "none",
+            "lineageTag": "4b50e162-bb0e-572d-b56b-75224b843e57"
+          },
+          {
+            "name": "OrderKey",
+            "sourceColumn": "OrderKey",
+            "dataType": "string",
+            "summarizeBy": "none",
+            "lineageTag": "b7d90a84-d092-5059-80e4-4586ed11432b"
+          },
+          {
+            "name": "Customer",
+            "sourceColumn": "Customer",
+            "dataType": "string",
+            "summarizeBy": "none",
+            "lineageTag": "fae4c8f3-e00b-53d9-abe5-d903e9ad0fcb"
+          },
+          {
+            "name": "DueOn",
+            "sourceColumn": "DueOn",
+            "dataType": "string",
+            "summarizeBy": "none",
+            "lineageTag": "3c03aba3-fb4d-51ac-b8d7-a48796f3cf42"
+          },
+          {
+            "name": "Details",
+            "sourceColumn": "Details",
+            "dataType": "string",
+            "summarizeBy": "none",
+            "lineageTag": "51c19509-0713-50e2-bcea-d1dacaca7ebf"
+          },
+          {
+            "name": "Plan",
+            "sourceColumn": "Plan",
+            "dataType": "string",
+            "summarizeBy": "none",
+            "lineageTag": "75b43afc-b02a-52e4-98ff-593f87727249"
+          },
+          {
+            "name": "ValueCents",
+            "sourceColumn": "ValueCents",
+            "dataType": "int64",
+            "summarizeBy": "none",
+            "lineageTag": "3e067318-c689-5b1b-bc0f-7ff1d888acdd",
+            "formatString": "#,0"
+          }
+        ],
+        "measures": [
+          {
+            "name": "Order USD",
+            "expression": "DIVIDE(SELECTEDVALUE('Movements'[ValueCents]), 100)",
+            "formatString": "\"$\"#,0.00;(\"$\"#,0.00);\"$\"0.00",
+            "lineageTag": "49d43d7d-b54e-5a82-a605-6c0c72b7770f"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Movements",
+            "mode": "import",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Raw = Json.Document(Web.Contents(\"http://127.0.0.1:52873/\", [Timeout=#duration(0,0,1,0)])),",
+                "    Rows = Table.FromRecords(Raw[Movements]),",
+                "    Typed = Table.TransformColumnTypes(Rows, {{\"Choice\", type text}, {\"Action\", type text}, {\"OrderKey\", type text}, {\"Customer\", type text}, {\"DueOn\", type text}, {\"Details\", type text}, {\"ValueCents\", Int64.Type}}, \"en-US\"),",
+                "    WithPlan = Table.AddColumn(Typed, \"Plan\", each Text.Start([Choice], 2), type text)",
+                "in",
+                "    WithPlan"
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "relationships": [
+      {
+        "name": "8fd85fc9-51c3-51d3-8092-68c3bd78b442",
+        "fromTable": "Inbound",
+        "fromColumn": "SupplierID",
+        "toTable": "Suppliers",
+        "toColumn": "SupplierID",
+        "fromCardinality": "many",
+        "toCardinality": "one",
+        "crossFilteringBehavior": "oneDirection"
+      },
+      {
+        "name": "231f9c47-7452-589c-8ae2-a67e03786670",
+        "fromTable": "Movements",
+        "fromColumn": "Choice",
+        "toTable": "Scenarios",
+        "toColumn": "Choice",
+        "fromCardinality": "many",
+        "toCardinality": "one",
+        "crossFilteringBehavior": "oneDirection"
+      }
+    ],
+    "annotations": [
+      {
+        "name": "__PBI_TimeIntelligenceEnabled",
+        "value": "0"
+      }
+    ]
+  }
+}

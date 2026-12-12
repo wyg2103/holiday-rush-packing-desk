@@ -4,6 +4,8 @@
 
 ![Dispatch plan showing the Monday stock shortfall and the receipt simulator](docs/dispatch.png)
 
+**Optional Power BI walkthrough for Windows.** After installing on port `52773`, [open the two-page report](power-bi/README.md) to compare supplier history with overdue shipments and trace the orders affected by each inspection decision. The SCO dashboard runs without Power BI.
+
 ## Start from a clean clone
 
 Use Bash on Linux or in Ubuntu on WSL 2, with Git, curl, sha256sum, Python 3.10+, Docker Engine and the Docker Compose plugin with `--wait` support. Use a dedicated local demo environment. Outbound HTTPS is needed for the InterSystems images, the pinned GitHub inputs and [Open-Meteo](https://open-meteo.com/). No API key or Python package installation is required.
@@ -147,14 +149,14 @@ The application and original QA scenarios are [MIT licensed](LICENSE). The [star
 | Bonus Title | Proof | Added |
 | --- | --- | :---: |
 | Build Your Own Dataset | [Original QA lots](receiving-scenarios.csv) are [matched to a real shipment](prepare.py) and drive the [five independently checked outcomes](verify-plan.py). Select **+49**, **+50** and **Test short date** to reproduce the change. | + |
-| Business Intelligence Visualization | | |
+| Business Intelligence Visualization | [Open and refresh the Power BI report](power-bi/README.md) through the [read-only SCO adapter](power-bi/serve_sco.py). Compare Prairie Crunch and Cocoa Ridge to find overdue line 30. Switch plans 03 → 04 → 05 to see why order `071ff5a0` changes twice. [Verify all ten plans](power-bi/verify_report.py). | + |
 | Embedded Python | [Packing.API.Dispatch and Seed](Packing.API.cls) run [inventory queries](desk.py) and [order allocation](planning.py) inside IRIS. Compare [the stock plan](http://127.0.0.1:52773/packing/plan) with [the 50-unit preview](http://127.0.0.1:52773/packing/plan?scenario=bridge). | + |
 | Docker Container Usage | [Compose](compose.yaml) and [install.sh](install.sh) start SCO and the gateway. Follow the clean-clone steps above, then [check the Shortbread Tin pick](http://127.0.0.1:52773/packing/#inventory). | + |
 | IPM Package Deployment | | |
 | Online Demo | | |
 | Implement an InterSystems Community Idea | [DPI-I-772](https://ideas.intersystems.com/ideas/DPI-I-772) · [SCO production outcomes](Packing.WeatherService.cls), [counts by cause](desk.py), [dashboard](http://127.0.0.1:52773/packing/#humidity), [failure and recovery screenshot](docs/collector.png) and [transactional proof](verify-native.py). Check **Automatic collection** before relying on a dry reading. | + |
 | Find a Bug in Supply Chain Orchestrator | | |
-| Complete the Survey | | |
+| Complete the Survey | Submitted the [SCO participant questionnaire](https://forms.cloud.microsoft/r/AGuRKF5Jpn) on 12 December 2026 with the [Open Exchange entry](https://openexchange.intersystems.com/package/Holiday-Rush-Packing-Desk) as the project link. | + |
 | First Article on Developer Community | | |
 | Second Article on Developer Community | | |
 | Video | | |
