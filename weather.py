@@ -1,5 +1,6 @@
 """Ingest a reproducible fixture or a live Open-Meteo reading at the SCO warehouse."""
 import argparse
+from datetime import datetime
 import json
 import urllib.parse
 import urllib.request
@@ -32,8 +33,17 @@ def ingest(replay):
     source = observation["source"]
     expected_issue = None
     if rh >= 75:
-        minute = time.replace("-", "").replace("T", "").replace(":", "")
-        expected_issue = f"PACK-RH-{'DEMO' if replay else 'LIVE'}-{minute}"
+        prefix = "PACK-RH-" + ("DEMO-" if replay else "LIVE-")
+        expected_issue = saved.get("issue") if isinstance(saved, dict) else None
+        try:
+            if not isinstance(expected_issue, str) or not expected_issue.startswith(prefix):
+                raise ValueError
+            first = datetime.strptime(expected_issue[len(prefix):], "%Y%m%d%H%M")
+            elapsed = (datetime.fromisoformat(time) - first).total_seconds()
+            if first.strftime("%Y%m%d%H%M") != expected_issue[len(prefix):] or elapsed < 0 or elapsed % 900:
+                raise ValueError
+        except ValueError:
+            raise RuntimeError("Invalid episode in SCO weather receipt") from None
     expected = dict(time=time, rh=rh, source=source, issue=expected_issue)
     if (not isinstance(saved, dict) or type(saved.get("rh")) not in (int, float)
             or any(key not in saved or saved[key] != value for key, value in expected.items())):

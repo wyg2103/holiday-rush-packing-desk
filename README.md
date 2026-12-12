@@ -1,81 +1,135 @@
 # Holiday Rush Packing Desk
 
-**TL;DR** — Open one shift brief to decide which supplier to call, which lot to release and which stock to inspect. Packing Desk runs in the SC namespace of InterSystems Supply Chain Orchestrator Community Edition. Two Analytics cubes power six supplier Business KPIs and one humidity KPI. The dashboard reads their native SCO values, the IRIS lot API finds the earliest shippable stock, and high humidity opens a native warehouse issue.
+**TL;DR** — On Monday, CrunchCo can pack 117 of 140 due orders from stock. Call Cocoa Ridge about the candy canes. Clearing 50 eligible units would cover all 23 waiting orders. Holiday Rush Packing Desk runs in InterSystems Supply Chain Orchestrator (SCO). It combines split receipts, order balances, basket recipes and lot expiry with native Business KPIs, a warehouse dashboard and live humidity issues. The receipt simulator never writes inventory.
+
+![Dispatch plan showing the Monday stock shortfall and the receipt simulator](docs/dispatch.png)
 
 ## Start from a clean clone
 
-Use Bash on Linux, macOS or WSL with Docker Engine, Docker Compose v2, Python 3.10+, curl and Git. The installer downloads the contest data and official gateway configuration at fixed revisions. Allow outbound HTTPS for these downloads and the two InterSystems container images. Port 52773 must be free on the local machine.
+Use Bash on Linux or in Ubuntu on WSL 2, with Git, curl, Python 3.10+, Docker Engine and the Docker Compose plugin with `--wait` support. Use a dedicated local demo environment. Outbound HTTPS is needed for the InterSystems images, the pinned GitHub inputs and [Open-Meteo](https://open-meteo.com/). No API key or Python package installation is required.
 
-The checkout below selects the exact application revision used in the linked acceptance runs.
+1. Clone the project. If you already have a review checkout of 1.2.0, start in its root at step 2.
+
+   ```bash
+   git clone https://github.com/wyg2103/holiday-rush-packing-desk.git
+   cd holiday-rush-packing-desk
+   ```
+
+2. Pick a new demo-only password of at least 12 characters. Keep this shell open for the verification commands. Leave port 52773 free or set `PACKING_PORT` to an unused port before installation and substitute it in the links below.
+
+   ```bash
+   export PACKING_USER=SuperUser
+   read -rsp "Choose a local demo password " PACKING_PASSWORD
+   printf '\n'
+   export PACKING_PASSWORD
+   bash install.sh
+   python3 -B weather.py --replay
+   ```
+
+3. Wait for `Packing Desk is ready`. Open [Packing Desk](http://127.0.0.1:52773/packing/) and sign in as `SuperUser` with the password you chose. Select **SCO Analytics** to open [Packing Warehouse](http://127.0.0.1:52773/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=Packing%20Warehouse.dashboard) in the native IRIS BI viewer. Sign in again if prompted.
+
+The [installer](install.sh) downloads 13 CSV files and the gateway configuration, starts SCO Community Edition `2026.1-1.7.3` and binds its gateway to loopback. The installer waits for the first SC start and performs one clean restart of the demo SCO. This lets the image finish journal recovery and refreshes Embedded Python on upgrades. In namespace `SC` it imports the data, adds REST routes, builds four cubes, imports four saved pivots and their dashboard, starts the weather integration and registers nine native Business KPIs. The replay adds a clearly labeled 83% example so you can inspect a real SCO issue even in dry weather.
+
+## A Monday shift in two minutes
+
+The inventory and receipt snapshot is **Friday, 11 December 2026**. The plan looks ahead to **Monday, 14 December**. It assumes no more shipments or receipts after the snapshot. Change the ship date to recheck demand and shelf life. Weather follows the actual observation clock.
+
+1. **Choose the first call.** Open **Dispatch**. The 140 orders due through Monday need 186 baskets. 117 complete orders can ship, covering 144 baskets. Expand **View shipment & purchase order**. Cocoa Ridge (`SUP-0003`) committed 440 units of Candy Canes (12 ct) for 9 December. The snapshot has no receipt. Demand is 120, usable stock is 70. The **Suppliers** view explains why the lowest historical rate, Prairie Crunch at 55.8%, answers a different question. Only three of its 88 missed POs remain short.
+2. **Test a receipt.** Choose **+49**, then **+50**. At +49, only order `071ff5a0` for `CUST007` is waiting. It lacks one unit. At +50, search for that ID in **Ready**. The order now gets three units from existing lot `94ea57b8`. Earlier orders took the simulated stock first because it expires sooner. Open **Inspect sample lots** and choose **Test short date**. The last unit expires on 4 January, exactly 21 days after shipping, so one order waits again. Confirm the physical receipt and QA decision before acting.
+3. **Trace a pick.** Switch to **Stock**, open a waiting order to see its missing components, then open a ready order for its basket recipe and assigned lots. Search by order ID or customer. A skipped order consumes nothing. The plan is read-only. It never reserves stock.
+4. **Check the shelf-life boundary.** In **Inventory**, choose Shortbread Tin (`PART006`). On 19 December, the next usable lot contains 250 units and expires on 10 January. Advance one day. The desk now selects 670 units expiring on 11 January. Expand any held product for its lot IDs. Inventory always uses physical stock.
+5. **Inspect the receiving doors.** Open **Humidity**. Check the source, UTC timestamp and stale warning. Follow an issue ID to its native SCO record. Check indoor humidity and inspect unsealed packages before deciding whether to isolate goods. A weather reading alone cannot establish damage.
+
+| Monday case | QA hold | Too short | Extra eligible units | Ready orders | Waiting |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Stock only | — | — | 0 | 117 | 23 |
+| Hold all | 440 | 0 | 0 | 117 | 23 |
+| +49 | 391 | 0 | 49 | 139 | 1 |
+| +50 | 390 | 0 | 50 | 140 | 0 |
+| Test short date | 390 | 1 | 49 | 139 | 1 |
+| +440 | 0 | 0 | 440 | 140 | 0 |
+
+The [13 original inspection rows](receiving-scenarios.csv) describe five alternative outcomes for **one** real inbound shipment, `d9882c88-e199-4d8b-a7c6-42243814230c`. Lot IDs, inspection outcomes, quantities per lot and expiry dates are synthetic. The importer checks the totals against the shipment line. The desk marks every preview and its simulated picks. Cases replace one another. They cannot change the actual lot, native snapshot or stored quantities.
+
+## How the numbers are built
+
+**Supplier history.** [prepare.py](prepare.py) joins purchase lines to shipment lines and headers. A due PO gets 100 only if every ordered line arrived in full by the buyer’s requested delivery date. Partial receipts accumulate by line. A surplus on one line cannot cover another. Each PO contributes once to its supplier’s average. A second measure compares each distinct shipment with its own committed date. Both measures count overdue, unreceived deliveries as misses.
+
+| Supplier | Full POs on time / due | Split receipts¹ | POs still short | Shipments on promise / due |
+| --- | ---: | ---: | ---: | ---: |
+| SUP-0001 | 219 / 237 | 67 | 4 | 169 / 307 |
+| SUP-0002 | 128 / 221 | 72 | 6 | 165 / 297 |
+| SUP-0003 | 178 / 209 | 71 | 8 | 185 / 285 |
+| SUP-0004 | 173 / 195 | 69 | 8 | 160 / 265 |
+| SUP-0005 | 111 / 199 | 67 | 3 | 153 / 270 |
+| SUP-0006 | 197 / 206 | 64 | 3 | 162 / 270 |
+| Total | 1,006 / 1,267 | 410 | 32 | 994 / 1,694 |
+
+¹ Due POs with more than one distinct shipment received by the snapshot.
+
+**Dispatch.** Subtract quantities already shipped by the snapshot, including in-transit sales shipments. Expand the remaining baskets through the bill of materials. [Embedded Python](planning.py) considers complete orders by committed ship day, then requested delivery, then order ID. It allocates each component from the earliest usable stock without double-counting. This deterministic priority protects earlier commitments. It does not optimize for the maximum possible number of small orders. The material gap covers all due demand. Each order’s shortage reflects the stock left at its turn.
+
+**Inventory.** [The REST implementation](desk.py) reads `SC_Data.ProductInventory` at `LOC-WARE-001`, subtracts reservations, and orders positive balances by expiration timestamp and inventory ID. The first valid expiry is ship day + 22 calendar days. The starter has one identifier per lot, used as both the inventory key and the lot number. On Monday, 54 eligible lots contain 49,666 units. Hold 55 short-dated lots (65,426 units) and 10 expired lots (7,691 units). The 59.5% hold share includes both categories. The six supplier KPIs, live humidity peak, Monday readiness and Monday short-dated units are defined in [install-kpis.py](install-kpis.py). The [native dashboard](Packing.Dashboard.cls) shows the fixed Monday stock plan, Friday receipt history and humidity peaks by source.
+
+**Humidity.** [Packing.WeatherService](Packing.WeatherService.cls) contacts Open-Meteo every 15 minutes using the starter warehouse coordinates. [Packing.WeatherOperation](Packing.WeatherOperation.cls) stores observations and links high readings (≥75% RH) to native warehouse issues. Consecutive high observations exactly 15 minutes apart reuse an open issue. A low reading, a gap or an operator closure breaks that chain. Reposting the same source and minute with the same RH preserves the original link and status. A conflicting value is rejected. Readings at least 30 minutes old are marked stale. The browser refreshes the weather and unresolved live issues every minute while visible. Recent activity shows the latest ten issues by creation time and UID. The open queue independently pages through unresolved live issues, oldest observation first. Replay never replaces a live reading.
+
+## Verify on your installation
+
+From the same shell, run the checks below. The first uses only the Python standard library. The next two require the running demo. `verify.py` adds labeled test readings and issues via the replay channel. `verify-plan.py` reads the original CSVs into in-memory SQLite and compares independent expectations against 52 ship dates, all 16 materials and the five receipt scenarios.
 
 ```bash
-git clone https://github.com/wyg2103/holiday-rush-packing-desk.git
-cd holiday-rush-packing-desk
-git checkout --detach fd8c2032781176a3e054f47518732ec4fce4bef3
-export PACKING_USER=SuperUser
-read -rsp "Choose a new password for this local SCO demo: " PACKING_PASSWORD
-echo
-export PACKING_PASSWORD
-bash install.sh
-python3 -B weather.py --replay
-```
-
-Choose a new demo-only password of at least 12 characters. The installer sets it for SuperUser on the first installation in this project's SCO container. The dedicated Compose project binds the gateway to loopback. The installer compiles the ObjectScript classes, imports the receipt facts and native inventory, builds the receipt and weather cubes, registers the web application and creates the KPI definitions. Open [the shift brief](http://127.0.0.1:52773/packing/) and sign in with SuperUser and your demo password.
-
-## Run the shift
-
-Start with **Call suppliers**. In the December 11 snapshot, Prairie Crunch Snacks (`SUP-0005`) received full credit on 111 of 199 due purchase orders (55.8%). The desk puts it first on the call list because 88 orders missed full receipt by their deadline. Then use **Release a lot** to make the packing decision.
-
-1. **Call suppliers.** Read the lowest full-receipt rate and its sample size. The metric counts each PO whose requested delivery date is on or before the December 11 snapshot. For every order line, add actual quantities delivered by its deadline across every linked shipment. A PO earns 100 only if every line is complete, otherwise 0. The cube averages these scores per supplier. A future-due PO contributes no observation. Undelivered or late quantities cannot rescue the deadline score. The split count reports POs with multiple distinct received shipments as of the snapshot.
-2. **Release a lot.** Select Shortbread Tin (`PART006`) and December 11. The pick should show lot `ff7cdb7c-2da2-42eb-978b-c5a4f0ccee74`, 250 available, expiring January 10. Change the ship date to December 19, then December 20. The lot qualifies with 22 days left and drops out at 21. On December 20 the next eligible lot has 670 units and expires January 11. Ship dates before the inventory snapshot are rejected. The API subtracts reserved quantity, limits stock to CrunchCo's warehouse, and breaks equal expiry timestamps by inventory UID. Selection is a read-only packing recommendation. It does not reserve stock.
-3. **Hold stock.** Expand Shortbread Tin in the hold table. The December 11 snapshot shows three lots with 780, 920 and 1,149 units expiring December 19, 24 and 30 respectively. Use their lot numbers to set those units aside. The December 11 release recommendation for the same item remains eligible.
-4. **Check humidity.** The replay posts an explicitly labeled 83% outdoor observation at the distribution center. At 75% RH or higher the integration opens an issue against `LOC-WARE-001` in native SCO Issue Management. Repeat the same observation to check idempotency. Refresh the brief to see its status. A low reading does not close a warehouse investigation. The SC interoperability production polls the warehouse coordinates every 15 minutes. To request an additional live reading run `python3 -B weather.py`. This uses the [Open-Meteo forecast API](https://open-meteo.com/en/docs) without an API key. Once a live observation exists, the brief shows the most recent live reading and the peak across live readings. Replay data is labeled separately and cannot displace a live reading. The live observation timestamp is separate from the frozen inventory and receipt dates. A failed weather request reports an error. Use the replay explicitly for an offline weather demonstration.
-
-## Verify results
-
-In the lot and hold responses, `lot` is the physical lot number and `inventoryId` identifies the SCO inventory record. The official CSV has a single identifier, which the sample import uses for both fields. Native stock may use different values. A missing lot number is returned as `null`; the desk directs the picker to verify the inventory record. `GET /packing/holds/{item}` lists held lots for the inventory snapshot, ordered by expiry and inventory ID.
-
-The weather collector checks the saved time, source, humidity and issue reference against the submitted reading. At or above 75% it also reads the native issue by its event ID and verifies its warehouse and status. The collection command exits with an error if these checks fail. In the SC Management Portal, open **Interoperability → Configure → Production**. The `Packing.WeatherService` business service calls Open-Meteo over HTTPS and sends each observation to `Packing.WeatherOperation`. Open the message trace to inspect a delivery and the event log to investigate a failed poll. The next interval retries collection. The installer adds both hosts to the running or last-used SC production. On a fresh namespace without a previous production it starts its own auto-start production.
-
-Open [Packing Warehouse](http://127.0.0.1:52773/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=Packing%20Warehouse.dashboard) or choose **Analytics → User Portal → Packing Warehouse** in SC. The importable dashboard pairs each supplier's full-receipt rate with its order count and separates live and replay humidity peaks. Use **Open picks, holds and current alerts** to inspect the latest reading, issue status and eligible lot. To restore the packaged dashboard and both pivots from the SC terminal, run `do $system.Status.DisplayError(##class(Packing.Dashboard).%Process(1,1))` after installation. This replaces the three named BI library items with their packaged definitions.
-
-During installation, Packing Desk adds the `PackingDeskRecent` index to the SCO customization class `SC.Data.Issue` and builds it for existing issues. This takes a table lock during the build. The desk reads current issue details directly from SCO, ordered by creation time and then UID, both descending.
-
-The supplier table keeps each supplier's receipt counts visible if a native KPI request fails. Missing rates are marked as unavailable and suspend the call recommendation. The issues panel shows the ten most recent warehouse alerts. The verification script checks the replay's UID directly in the Compose database and checks its status through the native API, including when that alert has left the panel.
-
-```bash
+python3 -B -m unittest discover -v
 python3 -B verify.py
-curl --user "$PACKING_USER" 'http://127.0.0.1:52773/packing/lots/PART006?shipDate=2026-12-11'
+python3 -B verify-plan.py
 ```
 
-The CLI requests the password interactively for the curl example. The automated check uses the exported environment variables. The verification-branch workflow defers automatic collection until the deterministic weather and browser checks finish. It executes both imported pivots, starts the production collector, checks its live receipt, then pauses that host in the disposable database. It measures the brief's SQL sections before and after the same eight-minute read/write load. On the same rows it compares the latest weather and the ten most recent alerts with their respective indexes enabled or ignored.
+With internet access and automatic collection enabled, run `python3 -B verify-native.py judge` to check the automatic receipt and execute all four saved pivots. With Chrome and a matching `chromedriver` on your PATH, run `python3 -B verify-browser.py` for the UI, mobile layout and recovery checks. See [normal installation checks](.github/workflows/judge-install.yml) and [disposable test workflow](.github/workflows/packing-desk.yml). The latter delays collection to isolate known readings, then checks actual weather. Sustained synthetic writes are restricted to a dedicated test database. Keep them off your demo.
 
-The public [end-to-end runs](https://github.com/wyg2103/holiday-rush-packing-desk/actions/workflows/packing-desk.yml) repeat the clean installation and test the real gateway, native Business KPI values, date boundary, duplicate observation and native issue readback. With Chrome and a matching ChromeDriver on your PATH, run `python3 -B verify-browser.py` after `verify.py` to exercise the dashboard controls.
+Try the lot lookup directly. Curl prompts for the password.
 
-| Supplier | On time | Due POs | Due POs with split receipts | Shipments on promise / due |
-|---|---:|---:|---:|---:|
-| SUP-0001 | 219 | 237 | 67 | 169 / 307 |
-| SUP-0002 | 128 | 221 | 72 | 165 / 297 |
-| SUP-0003 | 178 | 209 | 71 | 185 / 285 |
-| SUP-0004 | 173 | 195 | 69 | 160 / 265 |
-| SUP-0005 | 111 | 199 | 67 | 153 / 270 |
-| SUP-0006 | 197 | 206 | 64 | 162 / 270 |
+```bash
+curl --user "$PACKING_USER" 'http://127.0.0.1:52773/packing/lots/PART006?shipDate=2026-12-20'
+```
 
-The last column uses the supplier's shipment-level commitment. Join shipment lines to purchase orders, then count distinct shipment IDs with a committed delivery day on or before the snapshot. A shipment meets its promise when its actual delivery date is on or before that commitment. Missing actual receipts count as missed once due. No commitment means the shipment is outside this denominator.
+Expect lot `37cc8de1-a77f-4486-a07b-b07cfdb335d2`, 670 available and 22 days remaining.
 
-`GET /packing/brief` serves the dashboard data. `GET /packing/lots/{item}?shipDate=YYYY-MM-DD` returns 200 with a pick, 404 when none qualifies, or 400 for an invalid date. The default ship date is the sample snapshot. `POST /packing/weather` accepts the Open-Meteo UTC current-reading schema illustrated by the replay in `weather.py`. The humidity value must be in percent from 0 to 100 with at most two decimal places. The collector reads the site coordinates from `GET /packing/warehouse`. The issue UID contains the source mode and UTC minute. The source reports the outdoor model grid cell near the warehouse, not an indoor sensor.
+| Authenticated GET | What to check |
+| --- | --- |
+| `/packing/brief?shipDate=2026-12-14` | The selected day changes holds. Supplier history stays fixed. |
+| `/packing/plan` | Monday stock baseline, ranked gaps, inbound evidence and allocated picks. |
+| `/packing/plan?shipDate=2026-12-14&scenario=bridge` | 140 ready. Valid alternatives are `stock`, `pending`, `partial`, `short` and `full`. |
+| `/packing/holds/PART006` | At the Friday snapshot, three lots totaling 2,849 units. |
+| `/packing/readings` | Live and replay timestamps, age, stale flag and recent issues. |
+| `/packing/alerts` | Unresolved live issues. Pass `after=<next>` to continue or `source=replay` for demo issues. |
+| `/api/SC/scbi/v1/kpi/values/PackingOTDSUP0005` | About 55.78%. A missing KPI is marked unavailable and suspends the historical ranking. |
+| `/api/SC/scdata/v1/issues/PACK-RH-DEMO-202612111200` | Warehouse and current status of the 83% example. |
 
-The supplier cube is `PackingReceipts`. Native KPI names run from `PackingOTDSUP0001` through `PackingOTDSUP0006`. Query a value via `GET /api/SC/scbi/v1/kpi/values/PackingOTDSUP0005`. Read the demo issue via `GET /api/SC/scdata/v1/issues/PACK-RH-DEMO-202612111200`.
+Without a date, brief, lots and holds use 11 December. The plan starts on 14 December. A date before the snapshot or an invalid date returns HTTP 400. A lot lookup with no eligible stock returns HTTP 404.
 
-To stop while retaining demo state, run `docker compose stop`; resume with `docker compose start`. The app and sample data reside in the SCO container. Removing it discards this demo database. Downloaded vendor configuration and input files are kept locally under `.packing-runtime/`, excluded from Git.
+## Local operations
+
+- Run `docker compose ps` to check SCO and its gateway. Inspect `.packing-runtime/install.log` if compilation fails. On WSL, the installer can retry the pinned downloads through Windows curl if Linux TLS fails.
+- If there is no live receipt, check the SC production event log for `Packing.WeatherService` and outbound HTTPS to `api.open-meteo.com`. For a separate manual live check run `python3 -B weather.py`. The explicit replay works without a weather connection.
+- Use `docker compose stop` to stop and `docker compose start` to resume. The data lives inside the container. Removing it discards the database. Run `unset PACKING_PASSWORD` when finished.
+- To upgrade an existing **dedicated demo**, use the same project, port and original password. Run `bash install.sh` from the updated checkout during a quiet period. Reinstallation restarts the demo SCO to refresh Python workers, reimports sample facts, rebuilds indices and cubes, and retains native issues. Building `PackingDeskRecent` on the SCO customization class `SC.Data.Issue` takes a table lock. Do not install into a production namespace.
 
 ## Source and license
 
-Original application code is MIT licensed. The [official starter dataset](https://github.com/isc-chlangle/sc-developer-contest-setup/tree/90f15b90705043aab2cd79092db925acc3604a62/dataset) and [gateway configuration](https://github.com/intersystems-community/sco-community-setup-example/tree/6e0119435e209739f59cb325ce68c5f5433b1f76) are downloaded from their respective upstream projects. Container images are distributed by InterSystems.
+The application and original QA scenarios are [MIT licensed](LICENSE). The [starter dataset](https://github.com/isc-chlangle/sc-developer-contest-setup/tree/90f15b90705043aab2cd79092db925acc3604a62/dataset) and [gateway configuration](https://github.com/intersystems-community/sco-community-setup-example/tree/6e0119435e209739f59cb325ce68c5f5433b1f76) come from their upstream projects. InterSystems distributes the container images. Weather data by [Open-Meteo](https://open-meteo.com/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Technology bonus table
 
 | Bonus Title | Proof | Added |
-|---|---|---|
-| Docker Container Usage | The [Compose configuration](https://github.com/wyg2103/holiday-rush-packing-desk/blob/fd8c2032781176a3e054f47518732ec4fce4bef3/compose.yaml) and [installer](https://github.com/wyg2103/holiday-rush-packing-desk/blob/fd8c2032781176a3e054f47518732ec4fce4bef3/install.sh) launch SCO and its gateway. The [clean-install run](https://github.com/wyg2103/holiday-rush-packing-desk/actions/runs/48542192528) installs this revision into an empty environment and verifies the Shortbread Tin pick in Chrome. | + |
-| Embedded Python | [Packing.API](https://github.com/wyg2103/holiday-rush-packing-desk/blob/fd8c2032781176a3e054f47518732ec4fce4bef3/Packing.API.cls) runs [Python](https://github.com/wyg2103/holiday-rush-packing-desk/blob/fd8c2032781176a3e054f47518732ec4fce4bef3/desk.py) inside the IRIS SC namespace to select eligible inventory and create native humidity issues. The [API checks](https://github.com/wyg2103/holiday-rush-packing-desk/blob/fd8c2032781176a3e054f47518732ec4fce4bef3/verify.py) and [end-to-end results](https://github.com/wyg2103/holiday-rush-packing-desk/actions/runs/48542192320) cover the 21-day cutoff and duplicate alerts. | + |
+| --- | --- | :---: |
+| Build Your Own Dataset | [Original QA lots](receiving-scenarios.csv) are [matched to a real shipment](prepare.py) and drive the [five independently checked outcomes](verify-plan.py). Select **+49**, **+50** and **Test short date** to reproduce the change. | + |
+| Business Intelligence Visualization | | |
+| Embedded Python | [Packing.API.Dispatch and Seed](Packing.API.cls) run [inventory queries](desk.py) and [order allocation](planning.py) inside IRIS. Compare [the stock plan](http://127.0.0.1:52773/packing/plan) with [the 50-unit preview](http://127.0.0.1:52773/packing/plan?scenario=bridge). | + |
+| Docker Container Usage | [Compose](compose.yaml) and [install.sh](install.sh) start SCO and the gateway. Follow the clean-clone steps above, then [check the Shortbread Tin pick](http://127.0.0.1:52773/packing/#inventory). | + |
+| IPM Package Deployment | | |
+| Online Demo | | |
+| Implement an InterSystems Community Idea | | |
+| Find a Bug in Supply Chain Orchestrator | | |
+| Complete the Survey | | |
+| First Article on Developer Community | | |
+| Second Article on Developer Community | | |
+| Video | | |

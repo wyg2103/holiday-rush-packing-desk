@@ -28,55 +28,5 @@ jobs:
           # Test the first page before verify.py adds any extra observations.
           python3 -B verify-browser.py
           python3 -B verify.py
-          python3 -B - <<'PY'
-          import json
-          import runpy
-          import time
-          from urllib.parse import quote
-          from client import request
-
-          session = runpy.run_path("verify-native.py")["session"]
-          deadline = time.monotonic() + 110
-          while time.monotonic() < deadline:
-              lines = session('write !,"LIVE|",$get(^PackingDesk("lastAutomaticReceipt")),!')
-              receipt = next((line[5:] for line in lines if line.startswith("LIVE|")), "")
-              if receipt:
-                  break
-              time.sleep(2)
-          else:
-              raise AssertionError("Default install did not produce an automatic weather receipt")
-          live = json.loads(receipt)
-          brief = request("/packing/brief")
-          assert brief["weather"] == live and live["source"] == "Open-Meteo"
-          assert brief["replay"]["source"] == "Demo replay" and brief["replay"]["rh"] == 83
-          if live["rh"] >= 75:
-              issue = request("/api/SC/scdata/v1/issues/" + live["issue"])
-              assert issue["impactedObjectId"] == brief["warehouse"]["id"] and issue["status"]
-          else:
-              assert live["issue"] is None
-
-          root = "/api/deepsee/v3/SC/Data/"
-          board = request(root + "GetDashboard/" + quote("Packing Warehouse.dashboard"))
-          assert not board["Info"]["Error"]
-          widgets = {w["name"]: w for w in board["Result"]["widgets"]}
-          assert set(widgets) == {"Suppliers", "Humidity"}
-          assert any(c["targetProperty"] == "/packing/" for c in widgets["Humidity"]["controls"])
-          expected = {s["code"]: [100*s["onTime"]/s["due"], s["due"]] for s in brief["suppliers"]}
-          for name, values in (("Suppliers", expected), ("Humidity", {"Open-Meteo": [live["rh"]], "Demo replay": [83]})):
-              pivot = widgets[name]["dataSource"].removesuffix(".pivot")
-              reply = request(root + "PivotExecute", {"PIVOT": pivot, "WAIT": 1})
-              assert not reply["Info"]["Error"] and int(reply["Info"]["ResultsComplete"]) == 1
-              result = reply["Result"]
-              labels = [row["Members"][0]["Name"] for row in result["Axes"][1]["Tuples"]]
-              width = int(reply["Info"]["ColCount"])
-              cells = [float(cell["ValueLogical"]) for cell in result["CellData"]]
-              assert len(labels) == len(values) and set(labels) == set(values)
-              assert len(cells) == width * len(labels) and all(len(v) == width for v in values.values())
-              for index, label in enumerate(labels):
-                  assert all(abs(x-y) < 0.11 for x, y in zip(cells[index*width:(index+1)*width], values[label]))
-              print(f"JUDGE_PIVOT {name}: {len(labels)} rows, {width} measures")
-          which = min(expected, key=lambda code: expected[code][0])
-          assert which == "SUP-0005"
-          print(f"JUDGE_CALL {which}: {expected[which][0]:.1f}% on time")
-          print("JUDGE_AUTO_WEATHER", live["time"], live["rh"], live["issue"])
-          PY
+          python3 -B verify-plan.py
+          python3 -B verify-native.py judge

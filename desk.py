@@ -1,10 +1,12 @@
 """Business logic called by Packing.API inside the SC namespace."""
 import json
 import math
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import iris
+
+from planning import dispatch_plan, first_expiry, stock_status
 
 ROOT = Path("/tmp/packing-desk")
 WAREHOUSE = "LOC-WARE-001"
@@ -36,6 +38,22 @@ def seed():
         settings["warehouse"] = json.dumps(sample["warehouse"])
         settings["commitments"] = json.dumps(sample["commitments"])
         settings["items"] = json.dumps({r["product"]: r["name"] for r in sample["lots"]})
+        source = sample["plan"]
+        settings["planning"] = json.dumps(source, separators=(",", ":"))
+        settings["defaultDay"] = source["defaultDay"]
+        # The native pivots describe the Monday baseline, never a user's preview.
+        day = date.fromisoformat(source["defaultDay"])
+        stock = inventory()
+        for row in stock:
+            iris.sql.exec(
+                "INSERT OR UPDATE INTO Packing.StockFact (InventoryKey,StockBand,Units) VALUES (?,?,?)",
+                row["inventoryId"], stock_status(row, day), row["available"])
+        for order in dispatch_plan(source, stock, day)["orders"]:
+            waiting = bool(order["missing"])
+            iris.sql.exec(
+                "INSERT OR UPDATE INTO Packing.DispatchFact (OrderKey,Outcome,Baskets,ReadyScore) VALUES (?,?,?,?)",
+                order["order"], "Waiting" if waiting else "Ready", sum(order["baskets"].values()),
+                0 if waiting else 100)
         iris.tcommit()
     except Exception:
         iris.trollback()
@@ -43,20 +61,25 @@ def seed():
 
 
 def shipping_cutoff(ship):
-    return (ship + timedelta(days=22)).isoformat() + " 00:00:00"
+    return first_expiry(ship) + " 00:00:00"
 
 
 def lot_record(row):
     uid, number, product, units, uom, expiry = row
     return dict(inventoryId=uid, lot=number or None, product=product, available=float(units),
-                unit=uom, expires=str(expiry)[:10])
+                unit=uom, expires=str(expiry)[:10] if expiry else None)
 
 
 LOT_COLUMNS = "uid, lotNumber, productId, quantity-COALESCE(quantityReserved,0), quantityUom, expirationDate"
 AVAILABLE_STOCK = " FROM SC_Data.ProductInventory WHERE siteLocationId=? AND quantity>COALESCE(quantityReserved,0)"
 
 
-def eligible_lot(item, day):
+def inventory():
+    return [lot_record(r) for r in rows("SELECT " + LOT_COLUMNS + AVAILABLE_STOCK +
+                                      " ORDER BY expirationDate,uid", WAREHOUSE)]
+
+
+def ship_date(day):
     try:
         ship = date.fromisoformat(day)
         if ship.isoformat() != day or ship.year > 9998:
@@ -65,6 +88,13 @@ def eligible_lot(item, day):
         return {"error": "invalid_ship_date"}
     if day < iris.gref("^PackingDesk")["day"]:
         return {"error": "before_inventory_snapshot"}
+    return ship
+
+
+def eligible_lot(item, day):
+    ship = ship_date(day)
+    if isinstance(ship, dict):
+        return ship
     result = rows(
         "SELECT TOP 1 " + LOT_COLUMNS + AVAILABLE_STOCK +
         " AND productId=? AND expirationDate>=? ORDER BY expirationDate,uid", WAREHOUSE, item, shipping_cutoff(ship))
@@ -75,8 +105,11 @@ def eligible_lot(item, day):
     return lot
 
 
-def held_lots(item):
-    cutoff = shipping_cutoff(date.fromisoformat(iris.gref("^PackingDesk")["day"]))
+def held_lots(item, day=None):
+    ship = ship_date(iris.gref("^PackingDesk")["day"] if day is None else day)
+    if isinstance(ship, dict):
+        return ship
+    cutoff = shipping_cutoff(ship)
     result = rows("SELECT " + LOT_COLUMNS + AVAILABLE_STOCK +
                   " AND productId=? AND expirationDate<? ORDER BY expirationDate,uid", WAREHOUSE, item, cutoff)
     return [lot_record(row) for row in result]
@@ -88,6 +121,9 @@ def humidity(payload):
         current = doc["current"]
         rh = current["relative_humidity_2m"]
         stamp = datetime.strptime(current["time"], "%Y-%m-%dT%H:%M")
+        if (doc["source"] == "Open-Meteo" and
+                stamp.replace(tzinfo=timezone.utc) > datetime.now(timezone.utc) + timedelta(minutes=15)):
+            raise ValueError
         warehouse = json.loads(iris.gref("^PackingDesk")["warehouse"])
         if (type(rh) not in (int, float) or not math.isfinite(rh) or not 0 <= rh <= 100
                 or round(rh, 2) != rh
@@ -104,13 +140,22 @@ def humidity(payload):
     issue_id = None
     iris.tstart()
     try:
-        existing = rows("SELECT Humidity FROM Packing.Observation WHERE EventKey=?", uid)
+        existing = rows("SELECT Humidity,IssueUid FROM Packing.Observation WHERE EventKey=?", uid)
         if existing and float(existing[0][0]) != rh:
             iris.trollback()
             return {"error": "conflicting_observation"}
         if rh >= LIMIT:
-            issue_id = uid
-            if not rows("SELECT uid FROM SC_Data.Issue WHERE uid=?", uid):
+            # A retry keeps its original link even if an operator has since closed it.
+            issue_id = existing[0][1] if existing else uid
+            if not existing:
+                previous = rows("SELECT TOP 1 Observed,IssueUid,Humidity FROM Packing.Observation "
+                                "WHERE Site=? AND SourceName=? ORDER BY Observed DESC", WAREHOUSE, source)
+                if previous and float(previous[0][2]) >= LIMIT and previous[0][1] and (
+                        stamp - datetime.fromisoformat(previous[0][0]) == timedelta(minutes=15)):
+                    prior_id = previous[0][1]
+                    if rows("SELECT uid FROM SC_Data.Issue WHERE uid=? AND LOWER(status)='open'", prior_id):
+                        issue_id = prior_id
+            if not existing and issue_id == uid and not rows("SELECT uid FROM SC_Data.Issue WHERE uid=?", uid):
                 description = (f"{source}: {rh}% outdoor RH at {stamp:%Y-%m-%d %H:%M} UTC. "
                                "Check indoor RH near the receiving doors and inspect unsealed bakery cases.")
                 issue = iris.cls("SC.Data.Issue")._New()
@@ -140,47 +185,92 @@ def humidity(payload):
     return reading
 
 
-def brief():
-    state = iris.gref("^PackingDesk")
-    products = json.loads(state["items"])
-    commitments = json.loads(state["commitments"])
-    suppliers = [dict(code=code, name=name, due=int(total), onTime=int(ok), pct=round(float(pct), 1),
-                      split=int(split), missing=float(missing))
-                 for code, name, total, ok, pct, split, missing in rows(
-                     "SELECT Supplier,SupplierName,COUNT(*),SUM(CASE WHEN Score=100 THEN 1 ELSE 0 END),"
-                     "AVG(Score),SUM(CASE WHEN ReceiptCount>1 THEN 1 ELSE 0 END),SUM(MissingUnits) "
-                     "FROM Packing.Receipt GROUP BY Supplier,SupplierName ORDER BY AVG(Score),Supplier")]
-    for supplier in suppliers:
-        supplier["commitments"] = commitments.get(supplier["code"], {"due": 0, "onTime": 0})
-    day = state["day"]
-    cutoff = shipping_cutoff(date.fromisoformat(day))
-    holds = [dict(item=item, name=products.get(item,item), lots=int(n), units=float(units))
-             for item,n,units in rows("SELECT productId,COUNT(*),SUM(quantity-COALESCE(quantityReserved,0))" +
-                AVAILABLE_STOCK + " AND expirationDate<? GROUP BY productId ORDER BY 3 DESC,productId", WAREHOUSE, cutoff)]
-    issues = [dict(id=key, status=status, text=description) for key,status,description in rows(
+def active_alerts(source, after):
+    prefix = {"live": "PACK-RH-LIVE-", "replay": "PACK-RH-DEMO-"}.get(source)
+    if not prefix or (after and (not after.startswith(prefix) or len(after) != len(prefix) + 12
+                                 or not after[len(prefix):].isdigit())):
+        return {"error": "invalid_alert_cursor"}
+    # The issue UID embeds its first observation time. Keep unresolved work
+    # separate from the ten most recently created issues, oldest observation first.
+    where = (" FROM SC_Data.Issue WHERE impactedObjectId=? AND uid LIKE ? "
+             "AND LOWER(status) NOT IN ('closed','resolved')")
+    params = (WAREHOUSE, prefix + "%")
+    count = rows("SELECT COUNT(*)" + where, *params)[0][0]
+    records = rows("SELECT TOP 11 uid,status,description" + where + " AND uid>? ORDER BY uid",
+                   *params, after or prefix)
+    issues = [dict(id=key, status=status, text=text) for key, status, text in records[:10]]
+    return dict(source=source, total=int(count), issues=issues,
+                next=issues[-1]["id"] if len(records) > 10 else None)
+
+
+def recent_issues():
+    return [dict(id=key, status=status, text=description) for key, status, description in rows(
         "SELECT TOP 10 uid,status,description FROM SC_Data.Issue WHERE impactedObjectId=? AND uid LIKE 'PACK-RH-%' "
         "ORDER BY recordCreatedTime DESC,uid DESC", WAREHOUSE)]
+
+
+def weather_state():
     def latest(source):
         observations = rows("SELECT TOP 1 Observed,Humidity,IssueUid FROM Packing.Observation "
                             "WHERE Site=? AND SourceName=? ORDER BY Observed DESC", WAREHOUSE, source)
         if observations:
             t, rh, issue = observations[0]
-            # Older installs stored a Python object reference for some readings below the alert threshold.
+            # Older installs may have a spurious reference on readings below the limit.
             return dict(time=t, rh=float(rh), source=source, issue=(issue or None) if float(rh) >= LIMIT else None)
 
     live = latest("Open-Meteo")
     replay = latest("Demo replay")
-    return dict(day=day, warehouse=json.loads(state["warehouse"]), suppliers=suppliers, holds=holds,
-                items=products, weather=live or replay, replay=replay, issues=issues)
+    age = None
+    if live:
+        observed = datetime.fromisoformat(live["time"]).replace(tzinfo=timezone.utc)
+        age = int((datetime.now(timezone.utc) - observed).total_seconds() // 60)
+    return dict(weather=live or replay, replay=replay, liveAgeMinutes=age, issues=recent_issues(),
+                stale=age is not None and (age >= 30 or age < -15))
+
+
+def brief(day=None):
+    state = iris.gref("^PackingDesk")
+    ship = ship_date(state["day"] if day is None else day)
+    if isinstance(ship, dict):
+        return ship
+    products = json.loads(state["items"])
+    commitments = json.loads(state["commitments"])
+    suppliers = [dict(code=code, name=name, due=int(total), onTime=int(ok), pct=round(float(pct), 1),
+                      split=int(split), missing=float(missing), openOrders=int(unfilled))
+                 for code, name, total, ok, pct, split, missing, unfilled in rows(
+                     "SELECT Supplier,SupplierName,COUNT(*),SUM(CASE WHEN Score=100 THEN 1 ELSE 0 END),"
+                     "AVG(Score),SUM(CASE WHEN ReceiptCount>1 THEN 1 ELSE 0 END),SUM(MissingUnits),"
+                     "SUM(CASE WHEN MissingUnits>0 THEN 1 ELSE 0 END) "
+                     "FROM Packing.Receipt GROUP BY Supplier,SupplierName ORDER BY AVG(Score),Supplier")]
+    for supplier in suppliers:
+        supplier["commitments"] = commitments.get(supplier["code"], {"due": 0, "onTime": 0})
+    cutoff = shipping_cutoff(ship)
+    holds = [dict(item=item, name=products.get(item,item), lots=int(n), units=float(units))
+             for item,n,units in rows("SELECT productId,COUNT(*),SUM(quantity-COALESCE(quantityReserved,0))" +
+                AVAILABLE_STOCK + " AND expirationDate<? GROUP BY productId ORDER BY 3 DESC,productId", WAREHOUSE, cutoff)]
+    return dict(day=state["day"], shipDate=ship.isoformat(), defaultDay=state["defaultDay"],
+                warehouse=json.loads(state["warehouse"]), suppliers=suppliers, holds=holds,
+                items=products, **weather_state())
 
 
 def dispatch(action, value, day):
     if action == "lot":
         answer = eligible_lot(value, day)
     elif action == "holds":
-        answer = held_lots(value)
+        answer = held_lots(value, day)
+    elif action == "plan":
+        ship = ship_date(day)
+        if isinstance(ship, dict):
+            answer = ship
+        else:
+            source = json.loads(iris.gref("^PackingDesk")["planning"])
+            answer = dispatch_plan(source, inventory(), ship, value)
+    elif action == "alerts":
+        answer = active_alerts(value, day)
     elif action == "weather":
         answer = humidity(value)
+    elif action == "readings":
+        answer = weather_state()
     else:
-        answer = brief()
-    return json.dumps(answer, allow_nan=False)
+        answer = brief(day)
+    return json.dumps(answer, allow_nan=False, separators=(",", ":"))

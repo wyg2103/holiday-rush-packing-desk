@@ -1,8 +1,8 @@
-"""Turn official PO/receipt lines into one auditable fact per due purchase order."""
+"""Join the pinned CrunchCo snapshot, preserving shipment and sales-line identity."""
 import csv
 import json
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -15,11 +15,100 @@ def read_rows(folder, table):
         return list(csv.DictReader(stream))
 
 
-def purchase_facts(folder):
-    orders = {r["ID"]: r for r in read_rows(folder, "purchaseOrders")}
+def unique(rows, key="ID"):
+    records = {row[key]: row for row in rows}
+    if len(records) != len(rows) or "" in records:
+        raise ValueError(f"Duplicate or missing {key}")
+    return records
+
+
+def each(value, unit, minimum=1):
+    qty = Decimal(value)
+    if not qty.is_finite() or qty != int(qty) or qty < minimum or unit.upper() != "EACH":
+        raise ValueError(f"Expected whole units: {value} {unit}")
+    return int(qty)
+
+
+def sales_facts(folder, products, warehouse):
+    # A basket already shipped is no longer waiting to be packed, even in transit.
+    orders = unique(read_rows(folder, "salesOrders"))
+    lines = unique(read_rows(folder, "salesOrderLines"))
+    shipments = unique(read_rows(folder, "salesShipments"))
+    shipped = Counter()
+    for movement in unique(read_rows(folder, "salesShipmentLines")).values():
+        line = lines[movement["OrderLineId"]]
+        order = orders[line["OrderId"]]
+        ship = shipments[movement["ShipmentId"]]
+        if ((line["OrderId"], line["ProductId"], line["UoM"], line["lineNumber"])
+                != (movement["OrderId"], movement["ProductId"], movement["UoM"], movement["OrderLineNumber"])
+                or (ship["CustomerId"], ship["DestinationId"], ship["OriginId"])
+                != (order["CustomerId"], order["ShipTo"], warehouse)):
+            raise ValueError(f"Outbound linkage mismatch at {movement['ID']}")
+        if ship["Status"] in ("Shipped", "Delivered") and date.fromisoformat(ship["ShipDate"][:10]) <= SNAPSHOT:
+            shipped[line["ID"]] += each(movement["Quantity"], movement["UoM"], minimum=0)
+
+    recipes = defaultdict(dict)
+    for r in unique(read_rows(folder, "BOM"), "bomid").values():
+        sku, part = r["ProductId"], r["ItemId"]
+        if (sku not in products or part not in products or part in recipes[sku]
+                or r["Is Alternate"] != "NO"
+                or r["Parent Item Id"] or r["SubstituteFor"]):
+            raise ValueError(f"Expected a flat, non-alternative Each BOM: {r['bomid']}")
+        recipes[sku][part] = each(r["Quantity"], r["Unit of Measure"])
+
+    remaining = defaultdict(Counter)
+    for key, line in lines.items():
+        order = orders[line["OrderId"]]
+        if line["Status"] != "Active" or date.fromisoformat(order["PlacedDate"]) > SNAPSHOT:
+            continue
+        amount = each(line["Quantity"], line["UoM"]) - shipped[key]
+        if amount < 0 or line["ProductId"] not in recipes:
+            raise ValueError(f"Over-shipped or missing recipe: {key}")
+        if amount:
+            remaining[order["ID"]][line["ProductId"]] += amount
+
+    queue = []
+    for key, baskets in remaining.items():
+        order = orders[key]
+        needs = Counter()
+        for sku, count in baskets.items():
+            for part, per_basket in recipes[sku].items():
+                needs[part] += per_basket * count
+        queue.append(dict(order=key, customer=order["CustomerId"], baskets=baskets, needs=needs,
+                          due=date.fromisoformat(order["CommittedShipDate"]).isoformat(),
+                          requested=date.fromisoformat(order["RequestedDeliveryDate"]).isoformat()))
+    queue.sort(key=lambda o: (o["due"], o["requested"], o["order"]))
+    return queue, recipes
+
+
+def receiving_cases(rows, inbound):
+    # The rows are mutually exclusive inspection outcomes for one real inbound line.
+    quantities = {(r["shipment"], r["item"]): r["units"] for r in inbound}
+    cases = {}
+    for r in rows:
+        key, item, shipment = r["scenario"], r["item"], r["shipment"]
+        case = cases.setdefault(key, dict(label=r["label"], item=item, shipment=shipment, lots=[]))
+        if (not key or key == "stock" or not r["lot"] or not r["label"]
+                or (item, shipment, r["label"]) != (case["item"], case["shipment"], case["label"])
+                or any(lot["lot"] == r["lot"] for lot in case["lots"])
+                or r["inspection"] not in ("hold", "released")):
+            raise ValueError(f"Inconsistent inspection scenario: {key}")
+        case["lots"].append(dict(lot=r["lot"], units=each(r["quantity"], "Each"), inspection=r["inspection"],
+                                 expires=date.fromisoformat(r["expires"]).isoformat()))
+    for key, case in cases.items():
+        if sum(lot["units"] for lot in case["lots"]) != quantities.get((case["shipment"], case["item"])):
+            raise ValueError(f"Inspection quantity does not match inbound stock for {key}")
+    required = {"pending", "partial", "bridge", "short", "full"}
+    if not required.issubset(cases) or len({(c["shipment"], c["item"]) for c in cases.values()}) != 1:
+        raise ValueError("The five receipt previews must refer to one inbound shipment and item")
+    return cases
+
+
+def purchase_facts(folder, warehouse="LOC-WARE-001"):
+    orders = unique(read_rows(folder, "purchaseOrders"))
     suppliers = {r["ID"]: r["Name"] for r in read_rows(folder, "suppliers")}
-    lines = {r["ID"]: r for r in read_rows(folder, "purchaseOrderLines")}
-    shipments = {r["ID"]: r for r in read_rows(folder, "supplyShipments")}
+    lines = unique(read_rows(folder, "purchaseOrderLines"))
+    shipments = unique(read_rows(folder, "supplyShipments"))
     needed = defaultdict(dict)
     for key, line in lines.items():
         needed[line["OrderId"]][key] = Decimal(line["Quantity"])
@@ -27,7 +116,8 @@ def purchase_facts(folder):
     timely = defaultdict(Decimal)
     receipts = defaultdict(set)
     linked_shipments = set()
-    for movement in read_rows(folder, "supplyShipmentLines"):
+    inbound = []
+    for movement in unique(read_rows(folder, "supplyShipmentLines")).values():
         shipment = shipments[movement["ShipmentId"]]
         order = orders[movement["OrderId"]]
         key = movement["OrderLineId"]
@@ -39,6 +129,14 @@ def purchase_facts(folder):
         linked_shipments.add(shipment["ID"])
         actual = shipment["DeliveryDate"][:10]
         if not actual or date.fromisoformat(actual) > SNAPSHOT:
+            if (shipment["Status"] == "Shipped" and shipment["DestinationId"] == warehouse
+                    and date.fromisoformat(shipment["ShipDate"][:10]) <= SNAPSHOT):
+                promised = date.fromisoformat(shipment["CommittedDeliveryDate"][:10])
+                inbound.append(dict(item=line["ProductId"], supplier=order["SupplierId"],
+                                    name=suppliers[order["SupplierId"]], shipment=shipment["ID"],
+                                    po=order["ID"], units=each(movement["Quantity"], movement["UoM"]),
+                                    committed=promised.isoformat(),
+                                    overdue=promised < SNAPSHOT, eta=shipment["ETA"][:10]))
             continue
         receipts[order["ID"]].add(shipment["ID"])
         quantity = Decimal(movement["Quantity"])
@@ -69,7 +167,8 @@ def purchase_facts(folder):
         totals = commitments[shipment["SupplierId"]]
         totals["due"] += 1
         totals["onTime"] += int(bool(actual) and actual <= promised)
-    return facts, commitments
+    inbound.sort(key=lambda x: (x["committed"], x["eta"], x["shipment"]))
+    return facts, commitments, inbound
 
 
 def prepare(folder):
@@ -79,8 +178,12 @@ def prepare(folder):
                  expiry=r["ExpirationDate"]) for r in read_rows(folder, "productInventory")]
     warehouse, = [r for r in read_rows(folder, "locations") if r["ID"] == "LOC-WARE-001"]
     lat, lon = map(float, warehouse["Coordinates"].split(","))
-    facts, commitments = purchase_facts(folder)
-    return dict(snapshot=str(SNAPSHOT), orders=facts, commitments=commitments, lots=lots,
+    facts, commitments, inbound = purchase_facts(folder, warehouse["ID"])
+    queue, recipes = sales_facts(folder, products, warehouse["ID"])
+    cases = receiving_cases(read_rows(Path(__file__).parent, "receiving-scenarios"), inbound)
+    plan = dict(queue=queue, recipes=recipes, products=products, inbound=inbound, cases=cases,
+                defaultDay="2026-12-14")
+    return dict(snapshot=str(SNAPSHOT), orders=facts, commitments=commitments, lots=lots, plan=plan,
                 warehouse=dict(id=warehouse["ID"], name=warehouse["Name"], lat=lat, lon=lon))
 
 

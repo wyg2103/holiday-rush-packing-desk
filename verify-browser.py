@@ -52,52 +52,180 @@ def run():
             command(base + "/goog/cdp/execute", {"cmd":"Network.enable","params":{}})
             command(base + "/goog/cdp/execute", {"cmd":"Network.setExtraHTTPHeaders",
                     "params":{"headers":{"Authorization":"Basic "+auth}}})
+            def cdp(cmd, **params):
+                return command(base + "/goog/cdp/execute", {"cmd":cmd, "params":params})
+
+            def size(width, height):
+                cdp("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
+
+            def check(condition):
+                wait_for("return " + condition,
+                         "return [document.title,el('status').textContent,el('call').textContent,el('weather').textContent,"
+                         "document.querySelectorAll('meter').length,el('issues').childElementCount,"
+                         "performance.getEntriesByType('resource').filter(e=>e.responseStatus>=400)"
+                         ".map(e=>[e.name,e.responseStatus]),document.body.innerText.slice(0,700)]")
+
+            def click(selector):
+                script(f"document.querySelector({json.dumps(selector)}).click()")
+
+            def view(name):
+                click(f'nav a[href="#{name}"]')
+                check(f"!document.querySelector('[data-view={name}]').hidden && "
+                      f"document.querySelector('nav a[aria-current]').hash === '#{name}'")
+                check("document.documentElement.scrollWidth <= innerWidth")
+
+            def change_day(*dates):
+                script("const input = document.querySelector('#day'); for (const value of " + json.dumps(dates) +
+                       ") {input.value = value; input.dispatchEvent(new Event('change'))}")
+
+            def shot(name):
+                folder = os.environ.get("PACKING_SCREENSHOTS")
+                if folder:
+                    with open(os.path.join(folder, name + ".png"), "xb") as out:
+                        out.write(base64.b64decode(command(base + "/screenshot")))
+
+            fixtures = os.environ.get("PACKING_CI_FIXTURES") == "1"
+            size(1440, 960)
             command(base + "/url", {"url":BASE + "/packing/"})
-            wait_for("return document.querySelectorAll('#suppliers tr').length === 6")
-            wait_for("return document.getElementById('lot').textContent.includes('ff7cdb7c-2da2-42eb-978b-c5a4f0ccee74')")
-            wait_for("return !!document.querySelector('#issues .issue')")
-            script("const s=[...document.querySelectorAll('#holds summary')].find(s => s.textContent === 'Shortbread Tin'); s.click()")
-            wait_for("const d=document.querySelector('#holds details[open]'); return d && d.querySelectorAll('li').length === 3 && "
-                     "d.textContent.includes('372c1c4a-8e8c-4073-8847-c591e4355023') && d.textContent.includes('780 Each')")
-            if os.environ.get("PACKING_CI_FIXTURES") == "1":
-                wait_for("return document.querySelectorAll('#issues .issue').length === 10 && document.querySelector('#issues').textContent.includes('PACK-RH-LIVE-20261208')")
-                wait_for("return document.querySelector('#weather').textContent.includes('65% outdoor RH · Open-Meteo') && document.querySelector('#weather').textContent.includes('Peak across live observations 76%') && document.querySelector('#replay').textContent.includes('83%')",
-                         "return ['weather','replay','status'].map(id => document.getElementById(id).textContent)")
-            script("const d=document.querySelector('#day');d.value='2026-12-10';d.dispatchEvent(new Event('change'))")
-            wait_for("return document.querySelector('#day').validity.rangeUnderflow && document.querySelector('#lot').textContent.includes('on or after 2026-12-11')")
-            script("const d=document.querySelector('#day');d.value='2026-12-20';d.dispatchEvent(new Event('change'))")
-            wait_for("return document.querySelector('#lot').textContent.includes('670') && document.querySelector('#lot').textContent.includes('37cc8de1-a77f-4486-a07b-b07cfdb335d2')")
-            script("const d=document.querySelector('#day');d.value='2035-01-01';d.dispatchEvent(new Event('change'))")
-            wait_for("return document.querySelector('#lot').textContent.includes('No available lot')")
-            script("const d=document.querySelector('#day');d.value='2026-12-11';document.querySelector('#pick button').click()")
-            wait_for("return document.querySelector('#lot').textContent.includes('250')")
-            wait_for("return document.querySelectorAll('#suppliers meter').length === 6")
+            stock = ("el('day').value === '2026-12-14' && el('ready').textContent === '117' && "
+                     "el('total').textContent === '140' && el('holdUnits').textContent === '73,117' && "
+                     "el('decision').textContent.includes('Need 50 more') && el('mode').textContent === 'Stock only'")
+            check(stock)
+            check("new Set([...document.querySelectorAll('[id]')].map(n=>n.id)).size === document.querySelectorAll('[id]').length")
+            check("el('priorityTitle').textContent.includes('Cocoa Ridge') && el('waiting').textContent === '23 orders waiting'")
+            check("el('lot').textContent.includes('ff7cdb7c-2da2-42eb-978b-c5a4f0ccee74')")
+            check("document.querySelectorAll('#supplierRows meter').length === 6 && !!document.querySelector('#issues .issue')")
+            check("el('rhNote').textContent !== 'Checking feed' && !el('status').textContent")
+            check("el('trackRecord').innerText.includes('SUP-0003 · 85.2%') && "
+                  "el('trackRecord').innerText.includes('8 POs still short') && el('earlier').innerText.includes('127 due before')")
+            shot('dispatch')
+            click('#evidence summary')
+            check("el('inbound').innerText.includes('SUP-0003') && el('inbound').innerText.includes('2f68421d') && "
+                  "el('inbound').innerText.includes('d9882c88')")
+            click('#evidence summary')
+            click('#orders summary')
+            check("document.querySelector('#orders details[open]').innerText.includes('consumes no stock')")
+            click('#next')
+            check("el('pageNote').textContent === '9–16 of 23'")
+            click('#prev')
+            click('[data-filter=ready]')
+            click('#orders summary')
+            check("document.querySelector('#orders details[open]').innerText.includes(' · Lot ')")
+            script("el('search').value=document.querySelector('#orders strong').textContent.slice(0,8); "
+                   "el('search').dispatchEvent(new Event('input'))")
+            check("el('pageNote').textContent === '1–1 of 1' && el('next').disabled && el('prev').disabled")
+            click('[data-case=partial]')
+            check("el('ready').textContent === '139' && el('impact').textContent.includes('391 held') && "
+                  "el('waiting').textContent === '1 order waiting'")
+            check("el('orders').innerText.includes('071ff5a0') && el('orders').innerText.includes('CUST007')")
+            click('[data-case=bridge]')
+            check("el('ready').textContent === '140' && el('impact').textContent.includes('+23 orders') && "
+                  "el('readyNote').textContent.includes('SIMULATION') && el('orders').innerText.includes('Ready in preview')")
+            check("el('trackRecord').hidden")
+            shot('preview')
+            script("el('search').value='071ff5a0'; el('search').dispatchEvent(new Event('input'))")
+            click('#orders summary')
+            check("el('orders').innerText.includes('94ea57b8') && el('orders').innerText.includes('CUST007')")
+            click('#inspections summary')
+            click('[data-case=short]')
+            check("el('impact').textContent.includes('1 short dated') && el('ready').textContent === '139' && "
+                  "el('inspectionRows').innerText.includes('2027-01-04')")
+            click('[data-case=pending]')
+            check("el('impact').textContent.includes('440 held') && el('ready').textContent === '117'")
+            script("for (const key of ['full','partial','bridge']) document.querySelector('[data-case='+key+']').click()")
+            check("el('impact').textContent.includes('390 held') && el('ready').textContent === '140'")
+            view('inventory')
+            check("el('ready').innerText === '117' && el('cutoff').innerText.includes('2027-01-05') && el('bands').innerText.includes('49,666')")
+            script("el('item').value='PART001'; el('item').dispatchEvent(new Event('change'))")
+            check("el('lot').innerText.includes('10 Each') && el('lot').innerText.includes('179458b8') && !el('lot').innerText.includes('QC-')")
+            script("el('item').value='PART006'")
+            click('#pick button')
+            check("el('lot').innerText.includes('250 Each')")
+            shot('inventory')
+            script("[...document.querySelectorAll('#holds summary')].find(s => s.textContent === 'Shortbread Tin').click()")
+            check("document.querySelectorAll('#holds details[open] li').length === 3 && "
+                  "el('holds').innerText.includes('372c1c4a-8e8c-4073-8847-c591e4355023') && el('holds').innerText.includes('780 Each')")
+            change_day('2026-12-10')
+            check("el('day').validity.rangeUnderflow && el('lot').textContent.includes('on or after 2026-12-11') && "
+                  "el('ready').textContent === '–' && !el('holds').textContent && el('planArea').hidden")
+            change_day('2035-01-01')
+            check("el('lot').textContent.includes('No available lot') && el('ready').textContent === '0'")
+            change_day('2026-12-19', '2026-12-11', '2026-12-20')
+            check("el('lot').textContent.includes('670') && el('lot').textContent.includes('37cc8de1-a77f-4486-a07b-b07cfdb335d2') && "
+                  "el('cutoff').textContent.includes('2027-01-11') && el('holdUnits').textContent === '77,924' && "
+                  "el('ready').textContent === '137'")
+            change_day('2026-12-14')
+            check(stock)
+            view('dispatch')
+            click('#trackRecord')
+            check("!document.querySelector('[data-view=suppliers]').hidden")
+            check("el('call').innerText.includes('88 orders') && el('call').innerText.includes('only 3') && "
+                  "el('supplierRows').rows[0].innerText.includes('SUP-0005')")
+            shot('suppliers')
+            view('humidity')
+            check("document.querySelector('#issues a').getAttribute('href').startsWith('/api/SC/scdata/v1/issues/PACK-RH-')")
+            if fixtures:
+                check("document.querySelectorAll('#issues .issue').length === 10 && el('issues').textContent.includes('PACK-RH-LIVE-20261208')")
+                check("el('weather').textContent.includes('65% outdoor RH · Open-Meteo') && el('weather').textContent.includes('Stale') && "
+                      "el('peak').textContent.includes('Peak across live observations 76%') && el('replay').textContent.includes('83%')")
+                check("el('alertNote').textContent.includes('10 of 11') && el('openBadge').textContent === '11'")
+                click('#moreIssues')
+                check("el('openIssues').children.length === 11 && el('moreIssues').hidden")
+            else:
+                check("el('weather').innerText.includes('83%') || el('replay').innerText.includes('83%')")
+            shot('humidity')
+            size(390, 844)
+            for name in ('inventory', 'suppliers', 'humidity', 'dispatch'):
+                view(name)
+            shot('mobile')
+            size(1440, 960)
+            cdp("Network.setBlockedURLs", urls=["*/packing/plan?*scenario=*"])
+            click('[data-case=full]')
+            check(stock + " && el('status').textContent.includes('Preview failed')")
+            cdp("Network.setBlockedURLs", urls=["*/packing/plan?*"])
+            change_day('2026-12-20')
+            check("el('status').textContent.includes('Could not calculate') && el('planArea').hidden && "
+                  "el('ready').textContent === '–' && !el('holds').textContent")
+            cdp("Network.setBlockedURLs", urls=["*/packing/readings", "*/packing/alerts"])
+            change_day('2026-12-14')
+            check(stock)
+            click('#refresh')
+            check(stock + " && el('rhNote').textContent.includes('unavailable') && "
+                  "el('alertNote').textContent.includes('unavailable') && !el('openIssues').textContent")
             for pattern, available in [("*PackingOTDSUP0001", 5), ("*PackingOTD*", 0)]:
-                command(base + "/goog/cdp/execute", {"cmd":"Network.setBlockedURLs","params":{"urls":[pattern]}})
-                command(base + "/refresh", {})
-                wait_for("return document.querySelectorAll('#suppliers tr').length === 6 && "
-                         f"document.querySelectorAll('#suppliers meter').length === {available} && "
-                         f"[...document.querySelectorAll('#suppliers tr')].filter(r => r.cells[2].textContent === 'KPI unavailable').length === {6 - available} && "
-                         "document.querySelector('#call').textContent.includes('ranking incomplete')")
-                wait_for("return document.querySelector('#lot').textContent.includes('250')")
-                if os.environ.get("PACKING_CI_FIXTURES") == "1":
-                    wait_for("return document.querySelector('#weather').textContent.includes('Peak across live observations 76%')")
-            if os.environ.get("PACKING_CI_FIXTURES") == "1":
-                command(base + "/goog/cdp/execute", {"cmd":"Network.setBlockedURLs", "params":{"urls":[]}})
-                command(base + "/url", {"url":BASE + "/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=Packing%20Warehouse.dashboard"})
-                wait_for("""
-                    function visibleText(win) {
-                        let text = win.document.body?.innerText || '';
-                        for (const frame of win.document.querySelectorAll('iframe,frame')) {
-                            if (frame.contentDocument) text += ' ' + visibleText(frame.contentWindow);
-                        }
-                        return text;
+                cdp("Network.setBlockedURLs", urls=[pattern])
+                click('#refresh')
+                check("document.querySelectorAll('#supplierRows tr').length === 6 && "
+                      f"document.querySelectorAll('#supplierRows meter').length === {available} && "
+                      f"[...document.querySelectorAll('#supplierRows tr')].filter(r => r.cells[2].textContent === 'KPI unavailable').length === {6 - available} && "
+                      "el('call').textContent.includes('ranking incomplete') && el('lot').textContent.includes('250 Each')")
+                check(stock + " && !!document.querySelector('#issues .issue')")
+                if not available:
+                    check("el('trackRecord').innerText.includes('KPI unavailable')")
+            cdp("Network.setBlockedURLs", urls=[])
+            click('#refresh')
+            check(stock + " && document.querySelectorAll('#supplierRows meter').length === 6")
+            print("Chrome verified dispatch, FEFO, supplier, issue, rapid change, failure recovery and mobile views.")
+            dashboard = script("return el('nativeLink').href")
+            assert dashboard.startswith(BASE + "/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?")
+            command(base + "/url", {"url":dashboard})
+            wait_for("""
+                function visibleText(win) {
+                    let text = win.document.body?.innerText || '';
+                    for (const frame of win.document.querySelectorAll('iframe,frame')) {
+                        if (frame.contentDocument) text += ' ' + visibleText(frame.contentWindow);
                     }
-                    const text = visibleText(window);
-                    return ['SUP-0001', 'SUP-0006', 'Open-Meteo', 'Demo replay'].every(s => text.includes(s));
-                """, "return document.title")
-                print("Native dashboard viewer rendered supplier rows and both humidity sources.")
-            print("Chrome rendered six suppliers, native issue status, and the no-lot and restored pick states.")
+                    return text;
+                }
+                const text = visibleText(window);
+                return ['SUP-0001', 'SUP-0006', 'Demo replay', 'Ready', 'Waiting', 'Eligible', 'Short dated']
+                       .every(s => text.includes(s));
+            """, "return [document.title,document.body.innerText.slice(0,1000)]")
+            if fixtures:
+                wait_for("return document.body.innerText.includes('Open-Meteo') || "
+                         "[...document.querySelectorAll('iframe,frame')].some(f => f.contentDocument?.body?.innerText.includes('Open-Meteo'))")
+            shot('native')
+            print("Native dashboard viewer rendered all four pivots.")
         finally:
             if 'base' in locals():
                 close = urllib.request.Request(endpoint+base,method="DELETE")

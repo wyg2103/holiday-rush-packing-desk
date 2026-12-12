@@ -5,7 +5,7 @@ Class Packing.Install
 ClassMethod Run()
 {
     try {
-        for file="Packing.Receipt","Packing.ReceiptCube","Packing.Observation","Packing.WeatherCube","Packing.API","Packing.WeatherOperation","Packing.WeatherService","Packing.Dashboard" {
+        for file="Packing.Receipt","Packing.ReceiptCube","Packing.Observation","Packing.WeatherCube","Packing.DispatchFact","Packing.DispatchCube","Packing.StockFact","Packing.StockCube","Packing.API","Packing.WeatherOperation","Packing.WeatherService","Packing.Dashboard" {
             set sc=$system.OBJ.Load("/tmp/packing-desk/"_file_".cls","ck")
             $$$ThrowOnError(sc)
         }
@@ -15,10 +15,10 @@ ClassMethod Run()
         set sc=..BuildRecentIssueIndex()
         $$$ThrowOnError(sc)
         do ##class(Packing.API).Seed()
-        set sc=##class(%DeepSee.Utils).%BuildCube("PackingReceipts")
-        $$$ThrowOnError(sc)
-        set sc=##class(%DeepSee.Utils).%BuildCube("PackingWeather")
-        $$$ThrowOnError(sc)
+        for cube="PackingReceipts","PackingWeather","PackingDispatch","PackingStock" {
+            set sc=##class(%DeepSee.Utils).%BuildCube(cube)
+            $$$ThrowOnError(sc)
+        }
         if $system.Util.GetEnviron("PACKING_CI_FIXTURES")'="1" {
             set sc=..StartWeather()
             $$$ThrowOnError(sc)

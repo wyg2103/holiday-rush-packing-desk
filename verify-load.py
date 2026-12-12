@@ -1,4 +1,5 @@
 """Measure sustained warehouse traffic against a disposable loopback SCO install."""
+import argparse
 import base64
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -8,6 +9,7 @@ import json
 import math
 import os
 import platform
+import re
 import subprocess
 from time import monotonic
 import urllib.error
@@ -163,20 +165,34 @@ def audit(accepted, auth):
 
 
 def main():
-    if (os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("PACKING_CI_FIXTURES") != "1"
-            or os.environ.get("GITHUB_REF") != "refs/heads/verify-packing-regressions"):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--isolated", action="store_true", help="Use the local packing-120-load test project on 52775")
+    local = parser.parse_args().isolated
+    if os.environ.get("PACKING_CI_FIXTURES") != "1":
+        raise SystemExit("Use only a fresh fixture database")
+    if local:
+        if (not re.fullmatch(r"packing-120-load[0-9]*", os.environ.get("COMPOSE_PROJECT_NAME", ""))
+                or BASE != "http://127.0.0.1:52775"
+                or subprocess.check_output(["docker", "compose", "port", "gateway", "80"],
+                                           text=True).strip() != "127.0.0.1:52775"):
+            raise SystemExit("Local load requires a dedicated packing-120-load gateway on 52775")
+    elif (os.environ.get("GITHUB_ACTIONS") != "true"
+          or os.environ.get("GITHUB_REF") != "refs/heads/verify-packing-regressions"):
         raise SystemExit("Use only the disposable verification-branch Actions database")
     auth = "Basic " + base64.b64encode(("SuperUser:" + os.environ["PACKING_PASSWORD"]).encode()).decode()
     site = request("/packing/warehouse", auth)
     assert site["id"] == SITE
-    report("LOAD_ENV", dict(sha=os.environ["GITHUB_SHA"], cpu_count=os.cpu_count(), architecture=platform.machine()))
+    if database_rows("SELECT TOP 1 EventKey FROM Packing.Observation WHERE EventKey LIKE 'PACK-RH-LIVE-2010%'",
+                     ("EventKey",)):
+        raise SystemExit("This database already has synthetic load data. Start a fresh test project.")
+    report("LOAD_ENV", dict(sha="local-worktree" if local else os.environ["GITHUB_SHA"], cpu_count=os.cpu_count(), architecture=platform.machine()))
     accepted = {}
     counts = Counter()
     sequence = itertools.count()
     for name, seconds, pairs in (("baseline", 60, 1), ("sustained", 360, 4), ("recovery", 60, 1)):
         counts.update(run_phase(name, seconds, pairs, sequence, site, auth, accepted))
     audit(accepted, auth)
-    if set(counts) - {"ok", "weather_busy_503"}:
+    if set(counts) != {"ok"}:
         raise RuntimeError("Unexpected responses during the load test; see LOAD_PHASE")
 
 

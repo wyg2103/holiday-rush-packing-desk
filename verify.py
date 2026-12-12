@@ -51,6 +51,24 @@ for supplier, counts, promises in zip(sorted(b["suppliers"], key=lambda s:s["cod
     assert abs(float(value) - 100*counts[1]/counts[0]) < 0.11, (kpi, value, counts)
 print("All six native Business KPI values agree with full-quantity PO receipt counts.")
 
+def native_value(name):
+    return float(request("/api/SC/scbi/v1/kpi/values/" + name)["values"][0]["value"])
+
+
+assert abs(native_value("PackingReady") - 100 * 117 / 140) < 0.01
+assert native_value("PackingShortDated") == 65426
+assert b["defaultDay"] == "2026-12-14"
+assert [(r["code"], r["openOrders"], r["missing"]) for r in b["suppliers"] if r["code"] in ("SUP-0005", "SUP-0003")] == [
+    ("SUP-0005", 3, 1020), ("SUP-0003", 8, 4630)]
+for path in ("brief", "plan", "holds/PART006", "lots/PART006"):
+    for bad in ("", "20261214", "2026-02-29", "9999-12-31"):
+        expect_error("/packing/" + path + "?shipDate=" + bad, 400, "invalid_ship_date")
+    expect_error("/packing/" + path + "?shipDate=2026-12-10", 400, "before_inventory_snapshot")
+expect_error("/packing/plan?scenario=unrecognized", 400, "unknown_scenario")
+expect_error("/packing/alerts?source=unknown", 400, "invalid_alert_cursor")
+expect_error("/packing/alerts?source=live&after=PACK-RH-DEMO-202612111200", 400, "invalid_alert_cursor")
+print("Two dispatch and shelf-life KPIs and REST error contracts match the pinned snapshot.")
+
 lot = request("/packing/lots/PART006?shipDate=2026-12-11")
 assert (lot["lot"], lot["available"],lot["remainingDays"]) == ("ff7cdb7c-2da2-42eb-978b-c5a4f0ccee74",250,30), lot
 assert request("/packing/lots/PART006") == lot
@@ -109,6 +127,8 @@ if os.environ.get("PACKING_CI_FIXTURES") == "1":
         payload = dict(normal, source="Open-Meteo", current={"time": time, "relative_humidity_2m": rh})
         return request("/packing/weather", payload)
 
+    future = dict(reading("2099-01-01T00:00", 80), source="Open-Meteo")
+    expect_error("/packing/weather", 400, "invalid_weather_observation", future)
     expected_live = send_live("2026-12-09T09:00", 65)
     assert float(request("/api/SC/scbi/v1/kpi/values/PackingHumidityPeak")["values"][0]["value"]) == 65
 
@@ -156,14 +176,23 @@ if os.environ.get("PACKING_CI_FIXTURES") == "1":
     print("Ten distinct humidity POSTs including cube sync (s):", [round(t, 3) for t in write_times])
     recent = request("/packing/brief")["issues"]
     assert len(recent) == 10 and all(i["id"] != demo_uid for i in recent)
+    feed = request("/packing/readings")
+    assert feed["stale"] and feed["liveAgeMinutes"] >= 30 and feed["issues"] == recent
+    alerts = request("/packing/alerts")
+    assert alerts["total"] == 11 and len(alerts["issues"]) == 10
+    assert [i["id"] for i in alerts["issues"]] == [f"PACK-RH-LIVE-2026120809{m:02}" for m in range(10)]
+    assert alerts["next"] == alerts["issues"][-1]["id"]
+    tail = request("/packing/alerts?after=" + alerts["next"])
+    assert [issue["id"] for issue in tail["issues"]] == [expected_uid] and tail["next"] is None
+    assert all(row["id"].startswith("PACK-RH-DEMO-") for row in request("/packing/alerts?source=replay")["issues"])
     assert ingest(True) == first
     assert request(issue_path)["status"] == native["status"] and issue_count(demo_uid) == 1
 
 auth = base64.b64encode((os.environ.get("PACKING_USER","SuperUser")+":"+os.environ["PACKING_PASSWORD"]).encode()).decode()
 with urllib.request.urlopen(urllib.request.Request(BASE+"/packing/",headers={"Authorization":"Basic "+auth})) as res:
     html = res.read().decode()
-assert all(s in html for s in ("Call suppliers","Release a lot","Hold short-dated stock","Inspect humidity exposure"))
-assert "outdoor RH · " in html, "The gateway did not preserve the dashboard's UTF-8 weather label"
+assert all(s in html for s in ("Dispatch plan","Release a lot","Hold short-dated stock","Inspect humidity exposure"))
+assert "Packing Desk · CrunchCo" in html, "The gateway did not preserve the dashboard title"
 assert sum(h["lots"] for h in after["holds"]) == 62
 assert sum(h["units"] for h in after["holds"]) == 69660
 assert len(after["items"])

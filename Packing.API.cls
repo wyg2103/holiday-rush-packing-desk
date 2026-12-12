@@ -4,8 +4,13 @@ XData UrlMap
 {
 <Routes>
   <Route Url="/" Method="GET" Call="Home"/>
+  <Route Url="/style" Method="GET" Call="Styles"/>
+  <Route Url="/script" Method="GET" Call="Script"/>
   <Route Url="/warehouse" Method="GET" Call="Warehouse"/>
   <Route Url="/brief" Method="GET" Call="Brief"/>
+  <Route Url="/plan" Method="GET" Call="Plan"/>
+  <Route Url="/alerts" Method="GET" Call="Alerts"/>
+  <Route Url="/readings" Method="GET" Call="Readings"/>
   <Route Url="/lots/:item" Method="GET" Call="Lot"/>
   <Route Url="/holds/:item" Method="GET" Call="Holds"/>
   <Route Url="/weather" Method="POST" Call="Weather"/>
@@ -14,9 +19,25 @@ XData UrlMap
 
 ClassMethod Home() As %Status
 {
-    set %response.ContentType="text/html",%response.CharSet="utf-8"
+    quit ..Asset("dashboard.html","text/html")
+}
+
+ClassMethod Styles() As %Status
+{
+    quit ..Asset("desk.css","text/css")
+}
+
+ClassMethod Script() As %Status
+{
+    quit ..Asset("desk.js","text/javascript")
+}
+
+ClassMethod Asset(file As %String, mime As %String) As %Status [ Private ]
+{
+    set %response.ContentType=mime,%response.CharSet="utf-8"
+    do %response.SetHeader("Cache-Control","no-cache")
     set stream=##class(%Stream.FileCharacter).%New()
-    set sc=stream.LinkToFile("/tmp/packing-desk/dashboard.html")
+    set sc=stream.LinkToFile("/tmp/packing-desk/"_file)
     quit:$$$ISERR(sc) sc
     set stream.TranslateTable="UTF8"
     do stream.OutputToDevice()
@@ -32,26 +53,45 @@ ClassMethod Warehouse() As %Status
 
 ClassMethod Brief() As %Status
 {
+    quit ..Result(..Dispatch("brief","",$get(%request.Data("shipDate",1),^PackingDesk("day"))))
+}
+
+ClassMethod Plan() As %Status
+{
+    set day=$get(%request.Data("shipDate",1),^PackingDesk("defaultDay"))
+    quit ..Result(..Dispatch("plan",$get(%request.Data("scenario",1),"stock"),day))
+}
+
+ClassMethod Alerts() As %Status
+{
+    quit ..Result(..Dispatch("alerts",$get(%request.Data("source",1),"live"),$get(%request.Data("after",1))))
+}
+
+ClassMethod Readings() As %Status
+{
+    quit ..Result(..Dispatch("readings","",""))
+}
+
+ClassMethod Result(result As %String(MAXLEN = 3641144)) As %Status
+{
     set %response.ContentType="application/json"
-    write ..Dispatch("brief","","")
+    do %response.SetHeader("Cache-Control","no-store")
+    if $extract(result,1)="{" {
+        set data=##class(%DynamicObject).%FromJSON(result)
+        if data.%IsDefined("error") { set %response.Status=$select(data.error="no_eligible_lot":"404 Not Found",1:"400 Bad Request") }
+    }
+    write result
     quit $$$OK
 }
 
 ClassMethod Lot(item As %String) As %Status
 {
-    set %response.ContentType="application/json"
-    set result=..Dispatch("lot",item,$get(%request.Data("shipDate",1),^PackingDesk("day")))
-    set data=##class(%DynamicObject).%FromJSON(result)
-    if data.%IsDefined("error") { set %response.Status=$select(data.error="no_eligible_lot":"404 Not Found",1:"400 Bad Request") }
-    write result
-    quit $$$OK
+    quit ..Result(..Dispatch("lot",item,$get(%request.Data("shipDate",1),^PackingDesk("day"))))
 }
 
 ClassMethod Holds(item As %String) As %Status
 {
-    set %response.ContentType="application/json"
-    write ..Dispatch("holds",item,"")
-    quit $$$OK
+    quit ..Result(..Dispatch("holds",item,$get(%request.Data("shipDate",1),^PackingDesk("day"))))
 }
 
 ClassMethod Weather() As %Status

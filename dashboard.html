@@ -1,200 +1,182 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Packing Desk · CrunchCo</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f4f2eb;color:#192d27;font:16px/1.5 system-ui,sans-serif}header{background:#183c32;color:white;padding:26px max(5vw,20px);display:flex;justify-content:space-between;align-items:center}header strong{font:700 24px Georgia,serif}main{max-width:1200px;margin:auto;padding:28px 24px 64px}h1,h2{font-family:Georgia,serif;line-height:1.12}h1{font-size:clamp(32px,5vw,62px);margin:8px 0 12px}h2{font-size:27px;margin:0 0 12px}p{margin:8px 0 18px}.grid{display:grid;grid-template-columns:1.2fr 1fr;gap:18px}section{background:#fffef9;border:1px solid #d7dacc;padding:24px;border-radius:9px;min-width:0}label{display:block;font-weight:650;margin:8px 0}select,input,button{font:inherit;padding:9px;border:1px solid #879d8d;border-radius:4px;max-width:100%}button{background:#245e49;color:white;cursor:pointer}table{border-collapse:collapse;width:100%}td,th{padding:8px 4px;border-bottom:1px solid #dedfd5;text-align:left;font-size:14px}th{font-size:12px;color:#5b6a60}output{display:block;background:#eef4e8;margin-top:14px;padding:14px;overflow-wrap:anywhere}small,.muted{color:#56695e}header small{color:#e4efdd}.number{font:700 30px Georgia,serif;color:#853d21}.issue{border-left:4px solid #cc8a46;padding-left:12px;margin:12px 0}form{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}.fail{color:#9d311c}@media(max-width:760px){.grid{grid-template-columns:1fr}header{gap:10px}main{padding:20px 12px}section{padding:17px}}
-[hidden]{display:none!important}.rate{font-variant-numeric:tabular-nums}.rate meter{display:block;width:64px;height:8px;accent-color:#417958}
-</style></head><body><header><strong>CrunchCo / Packing Desk</strong><small>Harrisburg distribution center</small></header>
-<main><h1>Warehouse shift brief</h1><p id="status" role="status">Loading the warehouse snapshot…</p>
-<div class="grid" id="panels" hidden>
-<section><h2>Call suppliers</h2><p id="call"></p><table><thead><tr><th>Supplier</th><th>Full POs / due</th><th>PO rate</th><th>Split POs</th><th>Shipments on promise / due</th></tr></thead><tbody id="suppliers"></tbody></table>
-<small>A full PO has every line by the buyer's requested day. Each shipment has its own supplier commitment, counted once across all its lines.</small></section>
-<section><h2>Release a lot</h2><p>Pick the first expiry that leaves the store more than three weeks of shelf life.</p>
-<form id="pick"><div><label for="item">Packing item</label><select id="item"></select></div><div><label for="day">Ship date</label><input id="day" type="date" required></div><button>Find lot</button></form>
-<output id="lot" aria-live="polite">Choose a packing item.</output></section>
-<section><h2>Hold short-dated stock</h2><p id="hold"></p><table><thead><tr><th>Item</th><th>Lots</th><th>Available units</th></tr></thead><tbody id="holds"></tbody></table></section>
-<section><h2>Inspect humidity exposure</h2><p id="weather"></p><p id="replay" hidden></p><div id="issues"></div><small>Outdoor relative humidity is an early warning. Verify indoor conditions before moving stock.</small></section></div></main>
-<script>
-const element = id => document.getElementById(id);
-let requestNumber = 0;
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Packing Desk · CrunchCo Distribution</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='9' fill='%23113832'/%3E%3Cpath d='M20 5L34 13L20 21L6 13Z' fill='%23ffc584'/%3E%3Cpath d='M6 16L19 24V37L6 29ZM34 16L22 24V37L34 29Z' fill='%23b7f1cd'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style">
+  <script src="script" defer></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="icons" aria-hidden="true">
+  <symbol id="box" viewBox="0 0 24 24"><path d="m3 7 9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5V14"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="9"/></symbol>
+  <symbol id="drop" viewBox="0 0 24 24"><path d="M12 2C9 7 5 10 5 14a7 7 0 0 0 14 0c0-4-4-7-7-12ZM9 14c0 1.5 1 2.5 2 3"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+  <symbol id="external" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6L9 15M9 5H4v15h15v-5"/></symbol>
+  <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h10m4 0h4"/><circle cx="10" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></symbol>
+  <symbol id="refresh-icon" viewBox="0 0 24 24"><path d="M21 4v6h-6M3 20v-6h6M4 9a8.5 8.5 0 0 1 16-1l1 2M3 14l1 2a8.5 8.5 0 0 0 16-1"/></symbol>
+</svg>
+<header>
+  <div class="wrap top">
+    <a class="brand" href="#dispatch">
+      <svg class="mark" viewBox="0 0 40 42" aria-hidden="true">
+        <path fill="#ffbf79" d="m1 11 8-5 18 10-8 5zM12 4l8-4 18 10-8 5z"/>
+        <path fill="#fff7dc" d="m1 14 17 10v17L1 31z"/>
+        <path fill="#9cdec4" d="m21 24 7-4v8l4-2v-8l7-4v17L21 41z"/>
+      </svg>
+      Packing Desk
+    </a>
+    <nav aria-label="Warehouse sections">
+      <a href="#dispatch" aria-current="page">Dispatch</a>
+      <a href="#inventory">Inventory</a>
+      <a href="#suppliers">Suppliers</a>
+      <a href="#humidity">Humidity <span id="openBadge" hidden></span></a>
+    </nav>
+    <a id="nativeLink" href="/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=Packing%20Warehouse.dashboard"
+       target="_blank" rel="noopener">SCO Analytics <svg><use href="#external"/></svg></a>
+  </div>
+</header>
+<main class="wrap">
+  <div class="headline">
+    <div>
+      <span class="eyebrow">CrunchCo Distribution &nbsp; / &nbsp; Harrisburg, PA</span>
+      <h1 id="title">Dispatch plan</h1>
+      <p class="muted" id="snapshot">Loading the warehouse snapshot…</p>
+    </div>
+    <div class="controls">
+      <label for="day">Ship date</label>
+      <input id="day" type="date" required disabled max="9998-12-31">
+      <button type="button" class="icon" id="refresh" aria-label="Refresh warehouse data" title="Refresh warehouse data">
+        <svg><use href="#refresh-icon"/></svg>
+      </button>
+    </div>
+  </div>
+  <div id="status" role="status"></div>
+  <div id="metrics" class="metrics">
+    <div><span><svg><use href="#box"/></svg> Orders due</span><strong id="total">–</strong><small id="basketCount">Unshipped balances</small></div>
+    <div><span><svg><use href="#check"/></svg> Ready to pack</span><strong id="ready">–</strong><small id="readyNote">Checking stock</small></div>
+    <div><span><svg><use href="#clock"/></svg> Shelf-life holds</span><strong id="holdUnits">–</strong><small id="holdMetric">Physical stock</small></div>
+    <div><span><svg><use href="#drop"/></svg> Outdoor humidity</span>
+      <strong id="rh">–</strong><small id="rhNote">Checking feed</small>
+      <a class="source" href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>
+    </div>
+  </div>
 
-function tableRow(target, values) {
-  const tr = document.createElement('tr');
-  for (const value of values) {
-    const td = document.createElement('td');
-    if (value instanceof Node) td.append(value);
-    else td.textContent = value;
-    tr.append(td);
-  }
-  element(target).append(tr);
-}
+  <section data-view="dispatch" aria-label="Dispatch">
+    <div id="planArea" hidden>
+      <div class="focus">
+        <article class="action panel">
+          <div class="bar"><span class="kicker" id="priority">First call</span><span class="badge" id="waiting"></span></div>
+          <h2 id="priorityTitle"></h2>
+          <p id="decision"></p>
+          <a id="trackRecord" href="#suppliers" hidden></a>
+          <div class="scale" aria-hidden="true"><i id="physicalBar"></i><i id="extraBar"></i></div>
+          <div class="bar numbers" id="supply"></div>
+          <details id="evidence"><summary>View shipment &amp; purchase order</summary><div id="inbound"></div></details>
+        </article>
+        <article class="simulator panel">
+          <div class="bar"><span class="kicker"><svg><use href="#sliders"/></svg> Receipt simulator</span><span class="preview" id="mode">Stock only</span></div>
+          <h2 id="simTitle">Test an inbound delivery</h2>
+          <p id="simPart"></p>
+          <div id="cases" role="group" aria-label="Simulate accepted units"></div>
+          <div id="impact" role="status"></div>
+          <details id="inspections"><summary>Inspect sample lots</summary><div id="inspectionRows"></div></details>
+        </article>
+      </div>
+      <article class="panel queue" id="queue">
+        <div class="bar">
+          <h2>Order queue</h2>
+          <div class="switch" id="filters" role="group" aria-label="Filter orders">
+            <button data-filter="waiting" aria-pressed="true">Waiting</button>
+            <button data-filter="ready" aria-pressed="false">Ready</button>
+            <button data-filter="all" aria-pressed="false">All</button>
+          </div>
+        </div>
+        <div class="bar queue-search">
+          <p class="muted"><span id="earlier"></span> Earliest commitment first. Open an order for its recipe and lots.</p>
+          <input id="search" type="search" aria-label="Find an order or customer" placeholder="Find order or customer">
+        </div>
+        <div id="orders"></div>
+        <div class="bar pagination"><small id="pageNote"></small><div><button id="prev">Previous</button> <button id="next">Next</button></div></div>
+      </article>
+      <details class="panel" id="gaps"><summary>Material requirements &amp; inbound evidence</summary><div id="materials"></div></details>
+    </div>
+  </section>
+  <section data-view="inventory" hidden aria-label="Inventory">
+    <div class="focus">
+      <article class="panel">
+        <span class="kicker">First expiry, first out</span>
+        <h2>Release a lot</h2>
+        <p>Choose the earliest available lot with more than 21 days left on the ship date.</p>
+        <form id="pick"><label for="item">Packing item</label><div>
+          <select id="item" required></select><button class="primary">Find lot</button>
+        </div></form>
+        <output id="lot" aria-live="polite"></output>
+        <small>On-hand lookup only. No quantity is reserved. Use order details for planned picks.</small>
+      </article>
+      <article class="panel">
+        <span class="kicker">Physical stock</span>
+        <h2>Shelf life on the ship date</h2>
+        <div id="bands"></div>
+        <p id="cutoff" class="muted"></p>
+      </article>
+    </div>
+    <article class="panel">
+      <h2>Hold short-dated stock</h2><p id="hold" class="muted"></p>
+      <div class="scroll"><table>
+        <thead><tr><th>Item · expand for lot IDs</th><th>Lots</th><th>Available units</th></tr></thead>
+        <tbody id="holds"></tbody>
+      </table></div>
+    </article>
+  </section>
 
-async function nativeValue(name) {
-  const path = '/api/SC/scbi/v1/kpi/values/' + encodeURIComponent(name);
-  const res = await fetch(path);
-  if (!res.ok) throw Error('SCO KPI ' + name + ' returned ' + res.status);
-  const result = await res.json();
-  const value = result.values?.[0]?.value;
-  if ((typeof value !== 'number' && !(typeof value === 'string' && value.trim())) ||
-      !Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > 100) {
-    throw Error('Missing native KPI value for ' + name);
-  }
-  return Number(value);
-}
+  <section data-view="suppliers" hidden aria-label="Suppliers">
+    <article class="panel">
+      <div class="bar"><h2>Supplier performance</h2><span class="kicker">Receipt history</span></div>
+      <p id="call" role="status"></p>
+      <p class="muted">A full PO requires all lines by the buyer’s requested day, including split receipts.
+        Promises count each shipment once against its supplier commitment.</p>
+      <div class="scroll"><table>
+        <thead><tr><th>Supplier</th><th>Full POs / due</th><th>PO rate</th><th>Split POs</th><th>Shipments on promise / due</th><th>POs still short</th><th>Missing units</th></tr></thead>
+        <tbody id="supplierRows"></tbody>
+      </table></div>
+      <p class="muted">Still short includes orders due on the snapshot day. Today’s call is driven by missing materials and overdue inbound shipments.</p>
+      <a href="#dispatch">Review the dispatch plan <svg><use href="#arrow"/></svg></a>
+    </article>
+  </section>
 
-async function pick(event) {
-  if (event) event.preventDefault();
-  const sequence = ++requestNumber;
-  const shipDay = element('day');
-  if (!shipDay.validity.valid) {
-    element('lot').textContent = 'Choose a ship date on or after ' + shipDay.min + '.';
-    return;
-  }
-  const params = new URLSearchParams({shipDate: element('day').value});
-  element('lot').textContent = 'Checking available inventory…';
-  try {
-    const url = 'lots/' + encodeURIComponent(element('item').value) + '?' + params;
-    const res = await fetch(url);
-    const data = await res.json();
-    if (sequence !== requestNumber) return;
-    if (res.status === 404 && data.error === 'no_eligible_lot') {
-      element('lot').textContent = 'Hold this pick. No available lot meets the shelf-life requirement.';
-      return;
-    }
-    if (!res.ok) throw Error(data.error || res.status);
-    if (!data.lot) {
-      element('lot').textContent = 'Hold this pick. Verify the missing lot number for inventory record ' + data.inventoryId + '.';
-      return;
-    }
-    element('lot').textContent = data.available + ' ' + data.unit + ' available from lot ' + data.lot +
-      '. Expires ' + data.expires + ' (' + data.remainingDays + ' days after shipment).';
-  } catch (err) {
-    if (sequence === requestNumber) element('lot').textContent = 'Lot lookup failed: ' + err.message;
-  }
-}
-
-async function showSuppliers(suppliers) {
-  const ranked = await Promise.all(suppliers.map(async s => {
-    const kpi = 'PackingOTD' + s.code.replace('-', '');
-    try {
-      return {...s, rate: await nativeValue(kpi)};
-    } catch {
-      return {...s, rate: null};
-    }
-  }));
-  ranked.sort((a,b) => (a.rate ?? Infinity) - (b.rate ?? Infinity) || a.code.localeCompare(b.code));
-  const first = ranked[0];
-  if (!first) {
-    element('call').textContent = 'No due purchase orders.';
-  } else if (ranked.some(s => s.rate === null)) {
-    element('call').textContent = 'Supplier ranking incomplete. Review missed orders while KPI data is unavailable.';
-  } else {
-    element('call').textContent = 'Start with ' + first.name + ' — ' +
-      (first.due - first.onTime) + ' due orders missed their full-receipt deadline.';
-  }
-  for (const s of ranked) {
-    const rate = document.createElement('span');
-    rate.className = 'rate';
-    if (s.rate === null) {
-      rate.textContent = 'KPI unavailable';
-    } else {
-      rate.textContent = s.rate.toFixed(1) + '%';
-      const meter = document.createElement('meter');
-      meter.min = 0;
-      meter.max = 100;
-      meter.value = s.rate;
-      meter.setAttribute('aria-label', s.name + ' on-time delivery rate');
-      rate.append(meter);
-    }
-    const promises = s.commitments;
-    tableRow('suppliers', [s.name, s.onTime + ' / ' + s.due, rate, s.split,
-      promises.onTime + ' / ' + promises.due]);
-  }
-}
-
-async function showLivePeak() {
-  try {
-    const peak = await nativeValue('PackingHumidityPeak');
-    element('weather').append(' · Peak across live observations ' + peak + '%');
-  } catch {
-    element('weather').append(' · Live peak unavailable');
-  }
-}
-
-function holdDetails(group) {
-  const details = document.createElement('details');
-  const summary = document.createElement('summary');
-  summary.textContent = group.name;
-  const list = document.createElement('ul');
-  list.style.overflowWrap = 'anywhere';
-  details.append(summary, list);
-  let loading = false;
-  details.addEventListener('toggle', async () => {
-    if (!details.open || loading) return;
-    loading = true;
-    list.textContent = 'Loading held lots…';
-    try {
-      const res = await fetch('holds/' + encodeURIComponent(group.item));
-      if (!res.ok) throw Error(res.status);
-      const lots = await res.json();
-      list.replaceChildren();
-      for (const stock of lots) {
-        const row = document.createElement('li');
-        const label = stock.lot ? 'Lot ' + stock.lot : 'Verify missing lot number for inventory record ' + stock.inventoryId;
-        row.textContent = label + ' · expires ' + stock.expires + ' · ' + stock.available + ' ' + stock.unit;
-        list.append(row);
-      }
-      if (!lots.length) list.textContent = 'No lots currently on hold.';
-    } catch {
-      list.textContent = 'Could not load held lots. Close and reopen to retry.';
-    } finally {
-      loading = false;
-    }
-  });
-  return details;
-}
-
-async function load() {
-  try {
-    const res = await fetch('brief');
-    if (!res.ok) throw Error(res.status);
-    const data = await res.json();
-    element('status').textContent = 'Inventory and receipts as of ' + data.day + ' · Warehouse ' + data.warehouse.id;
-    element('day').min = data.day;
-    element('day').value = data.day;
-    for (const [id,name] of Object.entries(data.items).sort()) {
-      element('item').add(new Option(name + ' · ' + id, id));
-    }
-    element('item').value = 'PART006';
-    const heldUnits = data.holds.reduce((a,b) => a + b.units, 0);
-    element('hold').textContent = heldUnits.toLocaleString() + ' available units miss the shipment window on ' +
-      data.day + '. Set these aside for disposition.';
-    for (const h of data.holds) tableRow('holds', [holdDetails(h), h.lots, h.units]);
-    if (data.weather) {
-      const reading = data.weather;
-      element('weather').textContent = reading.rh + '% outdoor RH · ' + reading.source + ' · ' + reading.time + ' UTC';
-    } else {
-      element('weather').textContent = 'No weather observation received yet.';
-    }
-    if (data.replay && data.weather?.source === 'Open-Meteo') {
-      element('replay').textContent = 'Demo replay: ' + data.replay.rh + '% at ' + data.replay.time + ' UTC';
-      element('replay').hidden = false;
-    }
-    for (const issue of data.issues) {
-      const box = document.createElement('p');
-      box.className = 'issue';
-      box.textContent = issue.status + ' · ' + issue.id + ' — ' + issue.text;
-      element('issues').append(box);
-    }
-    element('panels').hidden = false;
-    element('pick').addEventListener('submit', pick);
-    for (const id of ['item','day']) element(id).addEventListener('change', () => pick());
-    await Promise.all([pick(), showSuppliers(data.suppliers),
-      data.weather?.source === 'Open-Meteo' && showLivePeak()]);
-  } catch (err) {
-    element('status').className = 'fail';
-    element('status').textContent = 'Could not load the full warehouse brief: ' + err.message;
-  }
-}
-load();
-</script></body></html>
+  <section data-view="humidity" hidden aria-label="Humidity">
+    <div class="focus">
+      <article class="panel">
+        <span class="kicker">Receiving doors</span><h2>Inspect humidity exposure</h2>
+        <p id="weather"></p><p id="peak"></p><p id="replay" hidden></p>
+        <p>At 75% outdoor RH, check indoor humidity near receiving and inspect unsealed bakery cases. A low reading does not close an investigation.</p>
+        <small>Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>,
+          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.
+          Outdoor model values shown in percent, with a calculated peak.</small>
+      </article>
+      <article class="panel">
+        <span class="kicker">SCO Issue Management</span><h2>Open investigations</h2>
+        <p id="alertNote" role="status"></p>
+        <div id="openIssues"></div>
+        <button id="moreIssues" hidden>Show older queue entries</button>
+        <p class="muted">Oldest observation first. Open the native record for its details. Complete the investigation in SCO.</p>
+      </article>
+    </div>
+    <article class="panel">
+      <div class="bar"><h2>Recent activity</h2><span class="kicker">Last 10 created</span></div>
+      <p class="muted">Includes completed investigations and clearly marked demo data.</p>
+      <div id="issues"></div>
+    </article>
+  </section>
+</main>
+<footer class="wrap">
+  <span>Packing Desk 1.2.0 &nbsp; · &nbsp; InterSystems Supply Chain Orchestrator</span>
+  <span>Weather by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> ·
+    <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></span>
+</footer>
+</body>
+</html>

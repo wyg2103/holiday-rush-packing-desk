@@ -6,7 +6,7 @@ import os
 import urllib.error
 import urllib.request
 
-BASE = "http://127.0.0.1:52773"
+BASE = "http://127.0.0.1:" + str(int(os.environ.get("PACKING_PORT", "52773")))
 _auth = None
 
 

@@ -35,3 +35,11 @@ save(dict(name="PackingHumidityPeak", label="Peak live outdoor RH (%)", status="
           deepseeKpiSpec=dict(namespace="SC", cube="PackingWeather", kpiMeasure="PeakHumidity", valueType="raw",
                               kpiConditions=["[Site].[H1].[Code].&[LOC-WARE-001]",
                                              "[Source].[H1].[Name].&[Open-Meteo]"])))
+
+save(dict(name="PackingReady", label="Monday orders ready (%) · Dec 14, stock only", status="Active",
+          type="DeepSee", deepseeKpiSpec=dict(namespace="SC", cube="PackingDispatch",
+                                             kpiMeasure="ReadyPercent", valueType="raw", kpiConditions=[])))
+save(dict(name="PackingShortDated", label="Monday short dated units · excludes expired", status="Active",
+          type="DeepSee", deepseeKpiSpec=dict(namespace="SC", cube="PackingStock",
+                                             kpiMeasure="Units", valueType="raw",
+                                             kpiConditions=["[ShelfLife].[H1].[Name].&[Short dated]"])))

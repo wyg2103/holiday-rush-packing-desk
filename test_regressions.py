@@ -76,6 +76,16 @@ class WeatherContract(unittest.TestCase):
                 self.assertEqual(self.collect(rh, expected, {"impactedObjectId": self.site["id"], "status": "closed"}),
                                  (expected, calls))
 
+    def test_merge_matches_a_real_cadence_and_the_correct_channel(self):
+        self.time = "2026-12-10T12:30"
+        expected = dict(time=self.time, rh=79, source="Open-Meteo", issue=self.uid)
+        issue = {"impactedObjectId": self.site["id"], "status": "open"}
+        self.assertEqual(self.collect(79, expected, issue), (expected, 3))
+        for key in ("PACK-RH-DEMO-202612101200", "PACK-RH-LIVE-202612101229",
+                    "PACK-RH-LIVE-202612101245", "PACK-RH-LIVE-2026121012"):
+            with self.subTest(key=key), self.assertRaisesRegex(RuntimeError, "episode"):
+                self.collect(79, dict(expected, issue=key), issue)
+
     def test_invalid_acknowledgements_and_native_readback(self):
         valid = dict(time=self.time, rh=83, source="Open-Meteo", issue=self.uid)
         for receipt in (None, {}, dict(valid, rh=12), dict(valid, issue=None),

@@ -1,0 +1,14 @@
+scenario,label,shipment,item,lot,quantity,inspection,expires
+pending,Awaiting QA,d9882c88-e199-4d8b-a7c6-42243814230c,PART001,QC-A,440,hold,2027-12-31
+partial,First carton,d9882c88-e199-4d8b-a7c6-42243814230c,PART001,QC-A,49,released,2027-12-31
+partial,First carton,d9882c88-e199-4d8b-a7c6-42243814230c,PART001,QC-B,1,hold,2027-12-31
+partial,First carton,d9882c88-e199-4d8b-a7c6-42243814230c,PART001,QC-C,390,hold,2028-01-31
+bridge,Second check,d9882c88-e199-4d8b-a7c6-42243814230c,PART001,QC-A,49,released,2027-12-31
+bridge,Second check,d9882c88-e199-4d8b-a7c6-42243814230c,PART001,QC-B,1,released,2027-12-31
+bridge,Second check,d9882c88-e199-4d8b-a7c6-42243814230c,PART001,QC-C,390,hold,2028-01-31
+short,Short dated,d9882c88-e199-4d8b-a7c6-42243814230c,PART001,QC-A,49,released,2027-12-31
+short,Short dated,d9882c88-e199-4d8b-a7c6-42243814230c,PART001,QC-B,1,released,2027-01-04
+short,Short dated,d9882c88-e199-4d8b-a7c6-42243814230c,PART001,QC-C,390,hold,2028-01-31
+full,Full release,d9882c88-e199-4d8b-a7c6-42243814230c,PART001,QC-A,49,released,2027-12-31
+full,Full release,d9882c88-e199-4d8b-a7c6-42243814230c,PART001,QC-B,1,released,2027-12-31
+full,Full release,d9882c88-e199-4d8b-a7c6-42243814230c,PART001,QC-C,390,released,2028-01-31
