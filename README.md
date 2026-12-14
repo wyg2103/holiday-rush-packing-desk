@@ -172,7 +172,7 @@ The application and original QA scenarios are [MIT licensed](LICENSE). The [star
 | IPM Package Deployment | | |
 | Online Demo | | |
 | Implement an InterSystems Community Idea | [DPI-I-772](https://ideas.intersystems.com/ideas/DPI-I-772) · In [Interfaces](http://127.0.0.1:52773/packing/#interfaces), select a target to see flagged requests grouped by their first error code. See [four flagged requests out of seven](docs/interface-errors.png), the [native query](Packing.API.cls) and the [transactional proof](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-native.py). Check [weather failures before sending](docs/collector.png) and the [last automatic reading](http://127.0.0.1:52773/packing/#humidity) before releasing exposed goods. | + |
-| Find a Bug in Supply Chain Orchestrator | | |
+| Find a Bug in Supply Chain Orchestrator | [Issue #67](https://github.com/intersystems-community/sco-bug-reports/issues/67) includes steps to reproduce inconsistent `IssueCube` results on SCO Community 2026.1-1.7.3. When four readers queried the same zone concurrently, 2 of 400 responses were marked complete but had a blank count, and 4 reported error 5002. All 400 counts were correct when each reader queried a different zone. | + |
 | Complete the Survey | Submitted the [SCO participant questionnaire](https://forms.cloud.microsoft/r/AGuRKF5Jpn) on 12 December 2026 with the [Open Exchange entry](https://openexchange.intersystems.com/package/Holiday-Rush-Packing-Desk) as the project link. | + |
 | First Article on Developer Community | | |
 | Second Article on Developer Community | | |
