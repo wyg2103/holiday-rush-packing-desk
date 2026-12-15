@@ -4,6 +4,8 @@
 
 This optional report uses the Packing Desk demo from this checkout. It reads the 11 December 2026 snapshot for warehouse `LOC-WARE-001` in InterSystems Supply Chain Orchestrator (SCO). The SCO dashboard works without Power BI.
 
+**Preview the two report pages** · [Cocoa Ridge and its overdue shipment](../docs/bi-supplier.png) · [The 23 December release decision](../docs/bi-release.png). Both views use the fixed contest sample.
+
 ## Open and refresh on your computer
 
 1. **Start SCO.** Follow [Start from a clean clone](../README.md#start-from-a-clean-clone) in this checkout. Use the default port `52773` and the original sample. For this walkthrough, run SCO in Ubuntu on WSL 2 and [Power BI Desktop](https://learn.microsoft.com/en-us/power-bi/fundamentals/desktop-get-the-desktop) on the same Windows computer. Leave the demo running.
@@ -42,6 +44,8 @@ Select **Prairie Crunch Snacks** to investigate the lowest historical PO rate. I
 
 The **FIRST CALL** note always shows Monday’s warehouse priority. The cards and inbound lines follow the selected supplier. Monday needs 120 packs and has 70 usable. Ask whether 50 packs can clear inspection before counting them as available.
 
+![Cocoa Ridge selected in Power BI, showing the overdue 440 packs on line 30](../docs/bi-supplier.png)
+
 ### 02  Release impact
 
 Select one plan at a time. Scroll the order table horizontally if the Plan column is clipped on a narrower screen. Each simulation compares with stock on **the same ship date**. Only lots expiring strictly after 21 days qualify. For Monday 14 December the first valid expiry is 5 January 2027.
@@ -62,6 +66,10 @@ Select one plan at a time. Scroll the order table horizontally if the Plan colum
 - Compare **03 → 04 → 05**. Order `071ff5a0` for CUST007 needs one more pack in plans 03 and 05. Its $129.97 explains the value difference.
 - Pick **08**. The additional candy frees 55 orders, but earlier allocations consume other scarce ingredients. Recheck the 16 orders moved back to waiting, including `33735183`, which now lacks three packs of gingerbread cookies. The net increase is 39 orders.
 - Pick **10**. The bottleneck switches to Butter Sugar Cookies. This what-if uses line 10 of shipment `b78908ef`. No selection writes a receipt or releases a live inventory lot.
+
+![Power BI plan 08 showing 189 ready, 55 newly ready and 16 back to waiting](../docs/bi-release.png)
+
+Compare [the same decision in Packing Desk](../docs/trade-offs.png). The queue explains why order `33735183` moved back to waiting. The $4,209.20 increase measures the change in ready order value before dispatch.
 
 ## Data path and checks
 

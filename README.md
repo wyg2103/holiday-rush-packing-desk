@@ -1,12 +1,14 @@
 # Holiday Rush Packing Desk
 
-**TL;DR** — On Monday, Sam can pack 117 of 140 orders. The other 23 represent **$1,974.58 in unshipped orders**. Call Cocoa Ridge and ask whether 50 candy cane packs can clear inspection. Try 49, then 50, and see the exact order that changes. Holiday Rush Packing Desk runs in InterSystems Supply Chain Orchestrator (SCO). It combines purchase receipts, order balances, recipes and lot expiry with native Business KPIs, a warehouse dashboard and live humidity issues. Every receipt preview is read-only.
+**TL;DR** — Sam can pack **117 of 140 orders** on Monday. The other 23 are worth **$1,974.58**. Call Cocoa Ridge about its overdue candy canes. Releasing 49 packs after inspection brings the count to 139. The 50th clears the last order. Try both in InterSystems Supply Chain Orchestrator (SCO) without changing stock.
 
 **[Watch the demo (3:21)](https://youtu.be/9SJ_O3PwwfY)** — Follow the last order from the waiting queue to a shelf lot. This SCO screen recording includes English captions and synthesized English narration.
 
+**Can more stock put an order back on hold?** Set **Ship date** to **23 December 2026**, select **+440**, then **Back to waiting**. The ready count rises from 150 to 189. **55 orders become ready and 16 go back to waiting.** [See why order 33735183 now needs three packs of gingerbread cookies](docs/trade-offs.png).
+
 ![Dispatch plan showing the Monday stock shortfall and the receipt simulator](docs/dispatch.png)
 
-**Optional Power BI walkthrough for Windows.** After installing on port `52773`, [open the two-page report](power-bi/README.md) to compare supplier history with overdue shipments and trace the orders affected by each inspection decision. The SCO dashboard runs without Power BI.
+**Power BI preview** · [Which supplier should Sam call?](docs/bi-supplier.png) · [Which orders change after inspection?](docs/bi-release.png) · [Open the interactive report on Windows](power-bi/README.md). The SCO dashboard runs independently.
 
 ## Start from a clean clone
 
@@ -58,7 +60,7 @@ The [13 original inspection rows](receiving-scenarios.csv) describe five alterna
 ## When the first call falls through
 
 - **14 December.** Use the receipt selector to try the 210-unit line from SUP-0004 or the 430-unit line from SUP-0002. Both were due on 11 December. In either case 50 usable units cover Monday. Call to confirm actual arrival, then check the labels. A supplier commitment alone adds nothing to stock.
-- **23 December.** Select **+440** on the Cocoa Ridge candy cane line. The ready count goes from 150 to 189. The order queue shows **55 newly ready and 16 back to waiting**, a net increase of $4,209.20 in ready order value. Select **Back to waiting** and open `33735183`. Earlier orders now consume gingerbread cookies it needed. Check the next shortage before promising dispatch.
+- **23 December.** Select **+440** on the Cocoa Ridge candy cane line. The ready count goes from 150 to 189. The order queue shows **55 newly ready and 16 back to waiting**, a net increase of $4,209.20 in ready order value. Select **Back to waiting** and open `33735183`. Earlier orders now consume the three packs of gingerbread cookies it needs. Call North Pole Confections before promising dispatch. [Compare the queue](docs/trade-offs.png) with [Power BI plan 08](docs/bi-release.png).
 - **29 December.** The main shortage switches to 415 units of Butter Sugar Cookies. Preview the 460-unit SUP-0004 line on shipment `b78908ef`. Ready orders rise from 70 to 114. Choosing a different line resets the preview to stock.
 
 The selector lists in-transit lines for short items with a commitment on or before dispatch. Overdue status is fixed at 11 December. The suggestions follow affected order count, unit gap and item ID, then commitment date, ETA and shipment ID. A custom quantity uses a hypothetical lot expiring on the first acceptable day. Unreleased units remain on hold. In the five sample cases the dates come from the CSV instead.
@@ -98,7 +100,7 @@ The selector lists in-transit lines for short items with a commitment on or befo
 | Invalid data | Check coordinates, UTC timestamps, units and conflicting observations. |
 | SCO processing | Inspect the SC production event log, writes and cube synchronization. |
 
-On a fresh connected installation, compare the chart with `collector` in [readings](http://127.0.0.1:52773/packing/readings). Replaying the demo does not increment the scheduled counter. In this [real recovery example](docs/collector.png) one of two automatic polls failed. Network accounted for the entire failure count. A successful poll after restarting the service restored the current reading and kept the earlier error visible. The [isolated native test](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-native.py) records five failures inside an SC transaction, checks the two network failures and one each of the other causes, then rolls everything back. It never adds synthetic errors to the working dashboard.
+On a fresh connected installation, compare the chart with `collector` in [readings](http://127.0.0.1:52773/packing/readings). Replaying the demo does not increment the scheduled counter. In this [recorded recovery from version 1.2](docs/collector.png) one of two automatic polls failed. Network accounted for the entire failure count. A successful poll after restarting the service restored the current reading and kept the earlier error visible. The [isolated native test](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-native.py) records five failures inside an SC transaction, checks the two network failures and one each of the other causes, then rolls everything back. It never adds synthetic errors to the working dashboard.
 
 ### Find repeated errors across the SC production
 
@@ -110,7 +112,14 @@ Open [Interfaces](http://127.0.0.1:52773/packing/#interfaces) in Packing Desk or
 
 The [query](src/cls/HolidayRush/Interfaces.cls) takes the latest 1,000 retained requests by descending ID from [SC message headers](https://docs.intersystems.com/irislatest/csp/docbook/DocBook.UI.Page.cls?KEY=EMONITOR_message). A request counts once if either it or its linked reply has `IsError` set. The first request error code takes precedence over the first reply code. A missing code appears as **Unclassified**. The rate uses all sampled requests for the selection, including those still in flight. Bar percentages use only flagged requests. The summary omits message bodies and error text. It runs separately from the shift brief.
 
-**Worked example from an isolated SC transaction.** The [browser check](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-browser.py) uses the [native test](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-native.py) on a disposable database. Seven requests and three replies produce four flagged requests (57.1%). One request and reply both carry errors. Another request has an error only on its reply. Code 5001 accounts for two of the four flags. Select **Example.Weather** in the test to see two of its three requests flagged. The test rolls back all ten headers before rendering the saved result. Live views never include these examples.
+**Trace a recurring error.** The [disposable workflow](.github/workflows/packing-desk.yml) sets `PACKING_CI_FIXTURES=1` on a fresh SC instance. Its [browser check](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-browser.py) calls [`check_message_errors()`](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-native.py). The test captures the counts and rolls back seven requests and three linked replies before showing the results. A normal installation skips these three example targets.
+
+| View of the same sample | Requests flagged | Flags with first code 5001 |
+| --- | ---: | ---: |
+| [All targets](docs/interface-errors.png) | 4 of 7 (57.1%) | 2 of 4 (50%) |
+| [Example.Weather](docs/interface-weather.png) | 2 of 3 (66.7%) | 2 of 2 (100%) |
+
+One request and its reply both failed. Another request failed only on the reply. Each contributes one flag. Both instances of code 5001 point to the weather target. Sam can check humidity indoors while the operator looks up the latest request in Message Viewer to investigate the cause.
 
 ![Isolated SC test showing the counts for three targets and the two requests with code 5001](docs/interface-errors.png)
 
@@ -160,7 +169,7 @@ The [IPM package](module.xml) installs the [read-only component](src/cls/Holiday
 bash verify-ipm.sh
 ```
 
-**Install by name.** Once version 1.4.0 is available in the [community registry](https://docs.openexchange.intersystems.com/apps/ipm/), use an interoperability-enabled SCO test instance with IPM 0.10.11 installed in `%SYS`. On the contest image, run this in a fresh `%SYS` terminal to map IPM into `SC`. A version number alone does not prove the mapping works.
+**Install by name.** To install version 1.4.0 from the [community registry](https://docs.openexchange.intersystems.com/apps/ipm/), use an interoperability-enabled SCO test instance with IPM 0.10.11 installed in `%SYS`. On the contest image, run this in a fresh `%SYS` terminal to map IPM into `SC`. A version number alone does not prove the mapping works.
 
 ```objectscript
 zpm "enable -map -ns SC"
@@ -184,7 +193,7 @@ On the standalone test instance only, run `zpm "uninstall holiday-rush-packing-d
 ## Local operations
 
 - Run `docker compose ps` to check SCO and its gateway. Inspect `.packing-runtime/restart.log` and `.packing-runtime/install.log` if installation fails. Resolve any download or checksum error before retrying. On WSL, the installer can retry the pinned downloads through Windows curl if Linux TLS fails.
-- If there is no live receipt, check the SC production event log for `Packing.WeatherService` and outbound HTTPS to `api.open-meteo.com`. For a separate manual live check run `python3 -B weather.py`. The explicit replay works without a weather connection.
+- If the first automatic poll fails, the humidity card can show **Demo replay · Auto feed failed**. The 83% example is a replay. Only Open-Meteo observations have a source link on the card. Check the SC production event log for `Packing.WeatherService` and HTTPS access to `api.open-meteo.com`. The native check waits 110 seconds, while polls run every 15 minutes. After connectivity returns, wait for a fresh successful automatic reading in **Humidity** and repeat the check. A manual reading (`python3 -B weather.py`) or replay cannot satisfy it.
 - Use `docker compose stop` to stop and `docker compose start` to resume. The data lives inside the container. Removing it discards the database. Run `unset PACKING_PASSWORD` when finished.
 - To upgrade an existing **dedicated demo**, use the same project, port and original password. Run `bash install.sh` from the updated checkout during a quiet period. Reinstallation restarts the demo SCO to refresh Python workers. It pauses the two Packing weather hosts during the rebuild, refreshes the Monday facts, rebuilds indices and cubes, retains native issues and restarts collection. Building `PackingDeskRecent` on the SCO customization class `SC.Data.Issue` takes a table lock. Do not install into a production namespace.
 
@@ -196,13 +205,13 @@ The application and original QA scenarios are [MIT licensed](LICENSE). The [star
 
 | Bonus Title | Proof | Added |
 | --- | --- | :---: |
-| Build Your Own Dataset | [Original QA lots](receiving-scenarios.csv) are [matched to a real shipment](prepare.py) and drive the [five independently checked outcomes](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-plan.py). Select **+49**, **+50** and **Test short date** to reproduce the change. | + |
-| Business Intelligence Visualization | [Open and refresh the Power BI report](power-bi/README.md) through the [read-only SCO adapter](power-bi/serve_sco.py). Compare Prairie Crunch and Cocoa Ridge to find overdue line 30. Switch plans 03 → 04 → 05 to see why order `071ff5a0` changes twice. [Verify all ten plans](power-bi/verify_report.py). | + |
+| Build Your Own Dataset | [Original QA lots](receiving-scenarios.csv) are [matched to line 30 of the official sample shipment](prepare.py) and drive the [five independently checked outcomes](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-plan.py). Select **+49**, **+50** and **Test short date** to reproduce the change. | + |
+| Business Intelligence Visualization | [Refresh the interactive report](power-bi/README.md) via the [read-only SCO adapter](power-bi/serve_sco.py). Find [Cocoa Ridge line 30](docs/bi-supplier.png), then see why [plan 08](docs/bi-release.png) sends 16 orders back to waiting. [Verify all ten plans](power-bi/verify_report.py). | + |
 | Embedded Python | [Packing.API.Dispatch and Seed](Packing.API.cls) run [inventory queries](desk.py) and [order allocation](planning.py) inside IRIS. Compare [the stock plan](http://127.0.0.1:52773/packing/plan) with [the 50-unit preview](http://127.0.0.1:52773/packing/plan?scenario=bridge). | + |
 | Docker Container Usage | [Compose](compose.yaml) and [the installer](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/install.sh) start SCO and the gateway. Follow the clean-clone steps above, then [check the Shortbread Tin pick](http://127.0.0.1:52773/packing/#inventory). | + |
 | IPM Package Deployment | [Install and verify the interface summary](https://github.com/wyg2103/holiday-rush-packing-desk#ipm-installation-for-the-interface-summary) with `zpm "install holiday-rush-packing-desk 1.4.0"`. The [manifest](module.xml) packages the same [SCO query](src/cls/HolidayRush/Interfaces.cls) the dashboard uses. Run `bash verify-ipm.sh` from a clone to test the archive independently. | + |
 | Online Demo | | |
-| Implement an InterSystems Community Idea | [DPI-I-772](https://ideas.intersystems.com/ideas/DPI-I-772) · In [Interfaces](http://127.0.0.1:52773/packing/#interfaces), select a target to see flagged requests grouped by their first error code. See [four flagged requests out of seven](docs/interface-errors.png), the [native query](src/cls/HolidayRush/Interfaces.cls) and the [transactional proof](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-native.py). Check [weather failures before sending](docs/collector.png) and the [last automatic reading](http://127.0.0.1:52773/packing/#humidity) before releasing exposed goods. | + |
+| Implement an InterSystems Community Idea | [DPI-I-772](https://ideas.intersystems.com/ideas/DPI-I-772) · Compare [all targets](docs/interface-errors.png) with [one target](docs/interface-weather.png) in the isolated sample. Both requests flagged with code 5001 belong to `Example.Weather`. In [Interfaces](http://127.0.0.1:52773/packing/#interfaces), give the operator the target and latest request ID to investigate. [SCO query](src/cls/HolidayRush/Interfaces.cls) · [Test workflow](.github/workflows/packing-desk.yml). | + |
 | Find a Bug in Supply Chain Orchestrator | [Issue #67](https://github.com/intersystems-community/sco-bug-reports/issues/67) includes steps to reproduce inconsistent `IssueCube` results on SCO Community 2026.1-1.7.3. When four readers queried the same zone concurrently, 2 of 400 responses were marked complete but had a blank count, and 4 reported error 5002. All 400 counts were correct when each reader queried a different zone. | + |
 | Complete the Survey | Submitted the [SCO participant questionnaire](https://forms.cloud.microsoft/r/AGuRKF5Jpn) on 12 December 2026 with the [Open Exchange entry](https://openexchange.intersystems.com/package/Holiday-Rush-Packing-Desk) as the project link. | + |
 | First Article on Developer Community | | |

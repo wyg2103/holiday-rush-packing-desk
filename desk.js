@@ -574,8 +574,7 @@ const causes = {
   store: ['SCO processing', 'Review the SC production event log and weather cube.']
 };
 
-function renderCollector(c) {
-  const failed = c.outcome && c.outcome !== 'success';
+function renderCollector(c, failed) {
   const warning = failed || c.stale;
   const status = failed ? 'Latest automatic poll failed. ' + causes[c.outcome][1] :
     !c.attempts ? 'No automatic poll yet. Confirm the service is running in SC.' :
@@ -694,18 +693,22 @@ async function refreshTraffic() {
 el('reloadTraffic').addEventListener('click',refreshTraffic);
 
 function renderReadings(data) {
-  renderCollector(data.collector);
-  const live = data.weather?.source === 'Open-Meteo';
   const r = data.weather;
+  const live = r?.source === 'Open-Meteo';
   const stale = live && data.stale;
+  const failed = data.collector.outcome && data.collector.outcome !== 'success';
+  renderCollector(data.collector, failed);
+  // The last observation and the latest automatic poll can have different outcomes.
+  const notes = [];
+  if (!r) notes.push('No reading');
+  else if (!live) notes.push('Demo replay');
+  else if (stale) notes.push('Stale reading');
+  else if (r.rh >= 75) notes.push('Inspect receiving doors');
+  if (failed) notes.push('Auto feed failed');
+  else if (live && (stale || data.collector.stale)) notes.push('Check auto feed');
   text('rh', r ? r.rh + '%' : '–');
-  text('rhNote', !r ? 'No reading' : !live ? 'Demo replay' : stale ? 'Stale · check feed'
-      : r.rh >= 75 ? 'Inspect receiving doors' : 'Below 75% threshold');
-  if (data.collector.outcome && data.collector.outcome !== 'success') {
-    text('rhNote', (live && r.rh >= 75 ? 'Inspect doors · ' : '') + 'Auto feed failed');
-  } else if (live && !stale && data.collector.stale) {
-    text('rhNote', (r.rh >= 75 ? 'Inspect doors · ' : '') + 'Check auto feed');
-  }
+  text('rhNote', notes.length ? notes.join(' · ') : 'Below 75% threshold');
+  el('rhSource').hidden = !live;
   el('weather').classList.toggle('stale', Boolean(stale));
   text('weather', r ? (stale ? 'Stale observation · ' : '') +
     r.rh + '% outdoor RH · ' + r.source + ' · ' + r.time + ' UTC' : 'No weather observation received yet.');
@@ -773,6 +776,8 @@ async function refreshWeather() {
   if (!Array.isArray(readings?.issues) || !readings.collector) {
     text('rh','–');
     text('rhNote','Feed unavailable');
+    el('rhSource').hidden = true;
+    el('weather').classList.remove('stale');
     text('weather','Could not refresh readings. Check the weather service.');
     text('peak','');
     el('replay').hidden = true;

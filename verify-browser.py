@@ -155,8 +155,11 @@ def run():
             click('[data-filter=backToWaiting]')
             check("el('pageNote').innerText === '1–8 of 16' && el('orders').innerText.includes('Back to waiting')")
             click('#orders summary')
-            check("el('orders').innerText.includes('earlier orders now consume stock')")
+            check("['33735183', '$114.98', '3 × Gingerbread Cookies', 'earlier orders now consume stock']"
+                  ".every(s => document.querySelector('#orders details[open]').innerText.includes(s))")
+            size(1440, 1250)
             shot('trade-offs')
+            size(1440, 960)
             click('[data-filter=newlyReady]')
             check("el('pageNote').innerText === '1–8 of 55'")
             click('[data-filter=unchanged]')
@@ -255,7 +258,9 @@ def run():
                 click('#targets button')
                 check("el('scope').textContent === 'Example.Weather' && "
                       "el('errorTotals').textContent === '2 of 3 flagged · 66.7%' && "
-                      "el('errorCodes').innerText.includes('Code 5001') && !el('errorCodes').innerText.includes('5002')")
+                      "el('errorCodes').innerText.includes('Code 5001') && el('errorCodes').innerText.includes('2 · 100.0%') && "
+                      "!el('errorCodes').innerText.includes('5002')")
+                shot('interface-weather')
                 size(390, 844)
                 check("document.documentElement.scrollWidth <= innerWidth && el('errorCodes').innerText.includes('100.0%')")
                 shot('interface-errors-mobile')
@@ -287,7 +292,35 @@ def run():
             check(stock)
             click('#refresh')
             check(stock + " && el('rhNote').textContent.includes('unavailable') && !el('pollTotals').textContent && "
+                  "el('rh').textContent === '–' && el('rhSource').hidden && el('replay').hidden && "
+                  "!el('weather').classList.contains('stale') && !el('peak').textContent && "
                   "el('alertNote').textContent.includes('unavailable') && !el('openIssues').textContent")
+            # Exercise mixed source and poll states in the browser without writing observations to SCO.
+            states = script("""
+                const replay = {source:'Demo replay', time:'2026-12-11T12:00', rh:83};
+                const live = {...replay, source:'Open-Meteo', rh:75};
+                function show(weather, outcome, stale=false, feedStale=stale) {
+                    const failed = Number(outcome === 'network');
+                    const collector = {outcome, stale:feedStale, attempts:Number(!!outcome), failed,
+                        successes:Number(outcome === 'success'), errors:{network:failed, provider:0, invalid:0, store:0}};
+                    renderReadings({weather, replay:weather && replay, stale, collector, issues:[]});
+                    return [el('rh').textContent, el('rhNote').textContent, !!el('rhSource').getClientRects().length,
+                            el('weather').classList.contains('stale'), !el('replay').hidden];
+                }
+                return [show(null, 'network'), show(replay, null), show(replay, 'network'),
+                        show(live, 'network', true), show(live, 'network'), show(live, 'success'),
+                        show({...live, rh:74}, 'success', false, true), show({...live, rh:74}, 'success')];
+            """)
+            assert states == [
+                ['–', 'No reading · Auto feed failed', False, False, False],
+                ['83%', 'Demo replay', False, False, False],
+                ['83%', 'Demo replay · Auto feed failed', False, False, False],
+                ['75%', 'Stale reading · Auto feed failed', True, True, True],
+                ['75%', 'Inspect receiving doors · Auto feed failed', True, False, True],
+                ['75%', 'Inspect receiving doors', True, False, True],
+                ['74%', 'Check auto feed', True, False, True],
+                ['74%', 'Below 75% threshold', True, False, True],
+            ], states
             for pattern, available in [("*PackingOTDSUP0001", 5), ("*PackingOTD*", 0)]:
                 cdp("Network.setBlockedURLs", urls=[pattern])
                 click('#refresh')
@@ -300,7 +333,9 @@ def run():
                     check("el('trackRecord').innerText.includes('KPI unavailable')")
             cdp("Network.setBlockedURLs", urls=[])
             click('#refresh')
-            check(stock + " && document.querySelectorAll('#supplierRows meter').length === 6")
+            check(stock + " && document.querySelectorAll('#supplierRows meter').length === 6 && "
+                  "!!el('pollTotals').textContent && !!document.querySelector('#issues .issue') && "
+                  "el('rhSource').hidden === !el('weather').textContent.includes('Open-Meteo')")
             print("Chrome verified dispatch, FEFO, supplier, issue, interface errors, rapid change, failure recovery and mobile views.")
             dashboard = script("return el('nativeLink').href")
             assert dashboard.startswith(BASE + "/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?")
