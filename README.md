@@ -108,7 +108,7 @@ Open [Interfaces](http://127.0.0.1:52773/packing/#interfaces) in Packing Desk or
 2. Give the target and latest request ID to the SC operator for lookup in Message Viewer. If **Packing.WeatherOperation** has errors, check indoor humidity at receiving and inspect unsealed cases. Check **Humidity → Automatic collection** as well. A network failure before a message is sent appears only in the poll counters.
 3. Compare the chart with [the read-only summary](http://127.0.0.1:52773/packing/interfaces). A clean install can have no flagged requests. An empty history and a failed read have separate messages.
 
-The [query](Packing.API.cls) takes the latest 1,000 retained requests by descending ID from [SC message headers](https://docs.intersystems.com/irislatest/csp/docbook/DocBook.UI.Page.cls?KEY=EMONITOR_message). A request counts once if either it or its linked reply has `IsError` set. The first request error code takes precedence over the first reply code. A missing code appears as **Unclassified**. The rate uses all sampled requests for the selection, including those still in flight. Bar percentages use only flagged requests. The summary omits message bodies and error text. It runs separately from the shift brief.
+The [query](src/cls/HolidayRush/Interfaces.cls) takes the latest 1,000 retained requests by descending ID from [SC message headers](https://docs.intersystems.com/irislatest/csp/docbook/DocBook.UI.Page.cls?KEY=EMONITOR_message). A request counts once if either it or its linked reply has `IsError` set. The first request error code takes precedence over the first reply code. A missing code appears as **Unclassified**. The rate uses all sampled requests for the selection, including those still in flight. Bar percentages use only flagged requests. The summary omits message bodies and error text. It runs separately from the shift brief.
 
 **Worked example from an isolated SC transaction.** The [browser check](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-browser.py) uses the [native test](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-native.py) on a disposable database. Seven requests and three replies produce four flagged requests (57.1%). One request and reply both carry errors. Another request has an error only on its reply. Code 5001 accounts for two of the four flags. Select **Example.Weather** in the test to see two of its three requests flagged. The test rolls back all ten headers before rendering the saved result. Live views never include these examples.
 
@@ -150,6 +150,37 @@ Expect lot `37cc8de1-a77f-4486-a07b-b07cfdb335d2`, 670 available and 22 days rem
 
 Without a date, brief, lots and holds use 11 December. The plan starts on 14 December. A date before the snapshot or an invalid date returns HTTP 400. A lot lookup with no eligible stock returns HTTP 404.
 
+## IPM installation for the interface summary
+
+The [IPM package](module.xml) installs the [read-only component](src/cls/HolidayRush/Interfaces.cls) that powers **Interfaces**. The full Docker demo already includes this class. Use a separate, disposable SCO instance to try IPM so that uninstalling it cannot remove the class from the running dashboard. The component uses the current namespace's message headers. It requires no demo data, web gateway, new users or weather service.
+
+**Test from a clone.** Run this [round-trip check](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-ipm.sh) from the project root with Docker running. It uses a temporary SCO container with no published ports and checks the SHA-256 of the [IPM 0.10.11 installer](https://github.com/intersystems/ipm/releases/tag/v0.10.11). It loads the source, exports an archive, uninstalls the module and loads the archive. Look for `PACKING_IPM_OK`.
+
+```bash
+bash verify-ipm.sh
+```
+
+**Install by name.** Once version 1.4.0 is available in the [community registry](https://docs.openexchange.intersystems.com/apps/ipm/), use an interoperability-enabled SCO test instance with IPM 0.10.11 installed in `%SYS`. On the contest image, run this in a fresh `%SYS` terminal to map IPM into `SC`. A version number alone does not prove the mapping works.
+
+```objectscript
+zpm "enable -map -ns SC"
+zn "SC"
+zpm "repo -list"
+```
+
+If the community registry is absent, add it in `SC` with `zpm "repo -r -n community -url https://pm.community.intersystems.com/"`. Run the following commands in `SC`.
+
+```objectscript
+zpm "install holiday-rush-packing-desk 1.4.0"
+zpm "list"
+set report=##class(HolidayRush.Interfaces).MessageSummary()
+write report.%ToJSON(),!
+```
+
+Verify that the list includes `holiday-rush-packing-desk` version `1.4.0`. The JSON must have `limit` equal to 1000 and a `targets` array. An idle system may return an empty array or only a scheduler target. Each target shows its request count and groups flagged requests by code. The [worked example](https://github.com/wyg2103/holiday-rush-packing-desk#find-repeated-errors-across-the-sc-production) shows how seven requests and three linked replies produce four flagged requests.
+
+On the standalone test instance only, run `zpm "uninstall holiday-rush-packing-desk"` to remove the component. No message history is deleted.
+
 ## Local operations
 
 - Run `docker compose ps` to check SCO and its gateway. Inspect `.packing-runtime/restart.log` and `.packing-runtime/install.log` if installation fails. Resolve any download or checksum error before retrying. On WSL, the installer can retry the pinned downloads through Windows curl if Linux TLS fails.
@@ -169,9 +200,9 @@ The application and original QA scenarios are [MIT licensed](LICENSE). The [star
 | Business Intelligence Visualization | [Open and refresh the Power BI report](power-bi/README.md) through the [read-only SCO adapter](power-bi/serve_sco.py). Compare Prairie Crunch and Cocoa Ridge to find overdue line 30. Switch plans 03 → 04 → 05 to see why order `071ff5a0` changes twice. [Verify all ten plans](power-bi/verify_report.py). | + |
 | Embedded Python | [Packing.API.Dispatch and Seed](Packing.API.cls) run [inventory queries](desk.py) and [order allocation](planning.py) inside IRIS. Compare [the stock plan](http://127.0.0.1:52773/packing/plan) with [the 50-unit preview](http://127.0.0.1:52773/packing/plan?scenario=bridge). | + |
 | Docker Container Usage | [Compose](compose.yaml) and [the installer](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/install.sh) start SCO and the gateway. Follow the clean-clone steps above, then [check the Shortbread Tin pick](http://127.0.0.1:52773/packing/#inventory). | + |
-| IPM Package Deployment | | |
+| IPM Package Deployment | [Install and verify the interface summary](https://github.com/wyg2103/holiday-rush-packing-desk#ipm-installation-for-the-interface-summary) with `zpm "install holiday-rush-packing-desk 1.4.0"`. The [manifest](module.xml) packages the same [SCO query](src/cls/HolidayRush/Interfaces.cls) the dashboard uses. Run `bash verify-ipm.sh` from a clone to test the archive independently. | + |
 | Online Demo | | |
-| Implement an InterSystems Community Idea | [DPI-I-772](https://ideas.intersystems.com/ideas/DPI-I-772) · In [Interfaces](http://127.0.0.1:52773/packing/#interfaces), select a target to see flagged requests grouped by their first error code. See [four flagged requests out of seven](docs/interface-errors.png), the [native query](Packing.API.cls) and the [transactional proof](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-native.py). Check [weather failures before sending](docs/collector.png) and the [last automatic reading](http://127.0.0.1:52773/packing/#humidity) before releasing exposed goods. | + |
+| Implement an InterSystems Community Idea | [DPI-I-772](https://ideas.intersystems.com/ideas/DPI-I-772) · In [Interfaces](http://127.0.0.1:52773/packing/#interfaces), select a target to see flagged requests grouped by their first error code. See [four flagged requests out of seven](docs/interface-errors.png), the [native query](src/cls/HolidayRush/Interfaces.cls) and the [transactional proof](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-native.py). Check [weather failures before sending](docs/collector.png) and the [last automatic reading](http://127.0.0.1:52773/packing/#humidity) before releasing exposed goods. | + |
 | Find a Bug in Supply Chain Orchestrator | [Issue #67](https://github.com/intersystems-community/sco-bug-reports/issues/67) includes steps to reproduce inconsistent `IssueCube` results on SCO Community 2026.1-1.7.3. When four readers queried the same zone concurrently, 2 of 400 responses were marked complete but had a blank count, and 4 reported error 5002. All 400 counts were correct when each reader queried a different zone. | + |
 | Complete the Survey | Submitted the [SCO participant questionnaire](https://forms.cloud.microsoft/r/AGuRKF5Jpn) on 12 December 2026 with the [Open Exchange entry](https://openexchange.intersystems.com/package/Holiday-Rush-Packing-Desk) as the project link. | + |
 | First Article on Developer Community | | |

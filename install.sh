@@ -66,6 +66,7 @@ OBJECTSCRIPT
 grep -qx 'PACKING_RESTART_READY' "$runtime/restart.log"
 echo "Restarting the demo SCO once to load the application."
 docker compose stop -t 120 sco
+docker cp src/cls/HolidayRush/Interfaces.cls "$container:/tmp/packing-desk/HolidayRush.Interfaces.cls"
 for file in Packing.Receipt.cls Packing.ReceiptCube.cls Packing.Observation.cls Packing.WeatherCube.cls Packing.API.cls \
     Packing.WeatherProduction.cls Packing.WeatherService.cls Packing.WeatherOperation.cls Packing.Dashboard.cls \
     Packing.DispatchFact.cls Packing.DispatchCube.cls Packing.StockFact.cls Packing.StockCube.cls \

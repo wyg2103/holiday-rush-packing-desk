@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Export generator="Cache" version="25">
+  <Document name="holiday-rush-packing-desk.ZPM">
+    <Module>
+      <Name>holiday-rush-packing-desk</Name>
+      <Version>1.4.0</Version>
+      <Description>Read-only interface error counts by target and error code for the Packing Desk dashboard in SCO.</Description>
+      <Packaging>module</Packaging>
+      <SourcesRoot>src</SourcesRoot>
+      <Resource Name="HolidayRush.Interfaces.CLS"/>
+    </Module>
+  </Document>
+</Export>

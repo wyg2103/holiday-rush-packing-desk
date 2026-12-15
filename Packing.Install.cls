@@ -39,7 +39,7 @@ ClassMethod PrepareRestart()
 ClassMethod Run()
 {
     try {
-        for file="Packing.Receipt","Packing.ReceiptCube","Packing.Observation","Packing.WeatherCube","Packing.DispatchFact","Packing.DispatchCube","Packing.StockFact","Packing.StockCube","Packing.API","Packing.WeatherOperation","Packing.WeatherService","Packing.Dashboard" {
+        for file="Packing.Receipt","Packing.ReceiptCube","Packing.Observation","Packing.WeatherCube","Packing.DispatchFact","Packing.DispatchCube","Packing.StockFact","Packing.StockCube","HolidayRush.Interfaces","Packing.API","Packing.WeatherOperation","Packing.WeatherService","Packing.Dashboard" {
             set sc=$system.OBJ.Load("/tmp/packing-desk/"_file_".cls","ck")
             $$$ThrowOnError(sc)
         }
