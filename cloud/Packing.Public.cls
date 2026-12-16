@@ -46,12 +46,13 @@ ClassMethod View(action As %String, item As %String = "") As %Status
 
 ClassMethod ReadView(action As %String, item As %String) As %Status [ Private ]
 {
-    set fields=$case(action,"brief":"shipDate","plan":"shipDate,scenario","lots":"shipDate","holds":"shipDate","alerts":"after",:"")
+    set fields=$case(action,"brief":"shipDate","plan":"shipDate,scenario,protect","lots":"shipDate","holds":"shipDate","alerts":"after",:"")
     set key="",valid=1
     for {
         set key=$order(%request.Data(key))
         quit:key=""
-        if ('$listfind($listfromstring(fields),key))||($data(%request.Data(key,2)))||($length($get(%request.Data(key,1)))>96) { set valid=0 }
+        set limit=$select(key="protect":591,1:96)
+        if ('$listfind($listfromstring(fields),key))||($data(%request.Data(key,2)))||($length($get(%request.Data(key,1)))>limit) { set valid=0 }
     }
     if 'valid { quit ##class(Packing.API).Result("{""error"":""invalid_query""}") }
     if action="mark" { quit ##class(Packing.API).Mark() }

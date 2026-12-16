@@ -66,7 +66,14 @@ ClassMethod Brief() As %Status
 ClassMethod Plan() As %Status
 {
     set day=$get(%request.Data("shipDate",1),^PackingDesk("defaultDay"))
-    quit ..Result(..Dispatch("plan",$get(%request.Data("scenario",1),"stock"),day))
+    set protect=$get(%request.Data("protect",1))
+    if $data(%request.Data("protect")) {
+        // Up to 16 full order IDs and 15 commas fit the public gateway's request line.
+        if (protect="")||($length(protect)>591)||($data(%request.Data("protect",2)))||($data(%request.Data("shipDate",2)))||($data(%request.Data("scenario",2))) {
+            quit ..Result("{""error"":""invalid_protection""}")
+        }
+    }
+    quit ..Result(..Dispatch("plan",$get(%request.Data("scenario",1),"stock"),day,protect))
 }
 
 ClassMethod Alerts() As %Status
@@ -144,13 +151,13 @@ ClassMethod StoreWeather(body As %String(MAXLEN = 8192)) As %String(MAXLEN = 819
     quit result
 }
 
-ClassMethod Dispatch(action As %String, value As %String, day As %String) As %String(MAXLEN = 3641144) [ Language = python ]
+ClassMethod Dispatch(action As %String, value As %String, day As %String, protect As %String = "") As %String(MAXLEN = 3641144) [ Language = python ]
 {
     import sys
     if "/tmp/packing-desk" not in sys.path:
         sys.path.insert(0, "/tmp/packing-desk")
     import desk
-    return desk.dispatch(action, value, day)
+    return desk.dispatch(action, value, day, protect)
 }
 
 ClassMethod Seed() [ Language = python ]

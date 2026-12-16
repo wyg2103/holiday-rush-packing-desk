@@ -79,7 +79,9 @@ def impact(orders, baseline):
     # An earlier order may consume a different scarce part. Compare by order identity,
     # never equate the change in total ready orders with the number newly ready.
     gained = lost = net = 0
-    for order, before in zip(orders, baseline):
+    by_id = {r["order"]: r for r in baseline}
+    for order in orders:
+        before = by_id[order["order"]]
         was_waiting = bool(before["missing"])
         if was_waiting != bool(order["missing"]):
             order["previousMissing"] = before["missing"]
@@ -92,8 +94,39 @@ def impact(orders, baseline):
     return dict(newlyReady=gained, backToWaiting=lost, netReadyCents=net)
 
 
-def dispatch_plan(source, inventory, ship, scenario="stock"):
+def priority_preview(due, stock_plan, regular, protect, available, lots):
+    # Stock readiness is the starting list. The operator decides which promises to simulate.
+    # A new receipt can change who fits even when the total ready count goes up.
+    stock_ready = {r["order"] for r in stock_plan if not r["missing"]}
+    normal = {r["order"] for r in regular if not r["missing"]}
+    displaced = [r["order"] for r in regular if r["missing"] and r["order"] in stock_ready]
+    if not displaced:
+        return None
+    if protect == "ready":
+        chosen = stock_ready
+    elif protect == "displaced":
+        chosen = set(displaced)
+    else:
+        ids = protect.split(",")
+        chosen = set(ids)
+        if len(ids) > 16 or len(chosen) != len(ids) or not chosen.issubset(displaced):
+            return None
+    # Stable partition. Allocate once against fresh lots and keep the actual pick sequence.
+    priority = sorted(due, key=lambda r: r["order"] not in chosen)
+    orders = allocate(priority, available, lots)
+    after = {r["order"] for r in orders if not r["missing"]}
+    summary = dict(protectedOrders=[r["order"] for r in due if r["order"] in chosen],
+                   displaced=displaced, defaultReady=len(normal),
+                   defaultReadyCents=sum(r["valueCents"] for r in regular if not r["missing"]),
+                   movedIn=[r["order"] for r in due if r["order"] in after and r["order"] not in normal],
+                   movedOut=[r["order"] for r in due if r["order"] in normal and r["order"] not in after])
+    return orders, summary
+
+
+def dispatch_plan(source, inventory, ship, scenario="stock", protect=""):
     day = ship.isoformat()
+    if protect and scenario == "stock":
+        return {"error": "invalid_protection"}
     options = source["cases"].copy()
     if scenario != "stock" and scenario not in options:
         selected = line_case(source["inbound"], ship, scenario)
@@ -138,7 +171,15 @@ def dispatch_plan(source, inventory, ship, scenario="stock"):
     # SQL already orders physical ties by full expiry timestamp and inventory UID.
     for rows in lots.values():
         rows.sort(key=lambda row: row["expires"])
-    orders = allocate(due, available, lots)
+    if protect:
+        unprotected = {part: [row.copy() for row in rows] for part, rows in lots.items()}
+        regular = allocate(due, available, unprotected)
+        preview = priority_preview(due, baseline, regular, protect, available, lots)
+        if preview is None:
+            return {"error": "invalid_protection"}
+        orders, comparison = preview
+    else:
+        orders = allocate(due, available, lots)
     waiting = Counter()
     for order in orders:
         waiting.update(order["missing"].keys())
@@ -156,9 +197,12 @@ def dispatch_plan(source, inventory, ship, scenario="stock"):
     ready = sum(not order["missing"] for order in orders)
     total_value = sum(o["valueCents"] for o in orders)
     waiting_value = sum(o["valueCents"] for o in orders if o["missing"])
-    return dict(day=day, firstExpiry=first_expiry(ship), scenario=scenario, cases=cases, orders=orders, materials=materials,
+    result = dict(day=day, firstExpiry=first_expiry(ship), scenario=scenario, cases=cases, orders=orders, materials=materials,
                 products=source["products"], recipes=source["recipes"], inventory=buckets, labelChecks=checks,
                 totalCents=total_value, readyCents=total_value - waiting_value, waitingCents=waiting_value,
                 changes=impact(orders, baseline) if baseline is not None else None,
                 total=len(orders), ready=ready, waiting=len(orders) - ready,
                 baskets=sum(sum(o["baskets"].values()) for o in orders))
+    if protect:
+        result["protection"] = comparison
+    return result

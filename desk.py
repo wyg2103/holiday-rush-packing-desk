@@ -308,7 +308,7 @@ def brief(day=None):
                 items=products, **weather_state())
 
 
-def dispatch(action, value, day):
+def dispatch(action, value, day, protect=""):
     if action == "lot":
         answer = eligible_lot(value, day)
     elif action == "holds":
@@ -319,7 +319,7 @@ def dispatch(action, value, day):
             answer = ship
         else:
             source = json.loads(iris.gref("^PackingDesk")["planning"])
-            answer = dispatch_plan(source, inventory(), ship, value)
+            answer = dispatch_plan(source, inventory(), ship, value, protect)
     elif action == "alerts":
         answer = active_alerts(value, day)
     elif action == "weather":

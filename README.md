@@ -1,12 +1,12 @@
 # Holiday Rush Packing Desk
 
-**TL;DR** — Sam can pack **117 of 140 orders** on Monday. The other 23 are worth **$1,974.58**. Call Cocoa Ridge about its overdue candy canes. Releasing 49 packs after inspection brings the count to 139. The 50th clears the last order. Try both in InterSystems Supply Chain Orchestrator (SCO) without changing stock.
+**TL;DR** — Sam can pack **117 of 140 orders** on Monday. The other 23 are worth **$1,974.58**. Call Cocoa Ridge about its overdue candy canes. All 50 eligible packs clear the queue. In **Test short date**, one of those 50 expires on day 21, leaving one order waiting. The InterSystems Supply Chain Orchestrator (SCO) desk also shows who would have to wait if Sam protects an order.
 
 **[Try the live demo](https://holiday-rush-packing-desk.developer.iris-cloud.app/packing/)** — No sign-in required. In **Dispatch**, select **+49**, then **+50**. The waiting queue drops from 23 orders to one, then to zero. Select **Stock** to return to the original plan.
 
 **[Watch the demo (3:21)](https://youtu.be/9SJ_O3PwwfY)** — Follow the last order from the waiting queue to a shelf lot. This SCO screen recording includes English captions and synthesized English narration.
 
-**Can more stock put an order back on hold?** Set **Ship date** to **23 December 2026**, select **+440**, then **Back to waiting**. The ready count rises from 150 to 189. **55 orders become ready and 16 go back to waiting.** [See why order 33735183 now needs three packs of gingerbread cookies](docs/trade-offs.png).
+**Who waits if Sam keeps a promise?** Set **Ship date** to **23 December 2026** and select **+440**. The ready count rises from 150 to 189, but 16 orders lose their place. Open **Review 16 displaced orders** and choose **Keep 33735183**. One order returns and two with earlier ship dates move out. Compare their dates and values before confirming the switch. No inventory is reserved.
 
 ![Dispatch plan showing the Monday stock shortfall and the receipt simulator](docs/dispatch.png)
 
@@ -66,6 +66,25 @@ The [13 original inspection rows](receiving-scenarios.csv) describe five alterna
 - **29 December.** The main shortage switches to 415 units of Butter Sugar Cookies. Preview the 460-unit SUP-0004 line on shipment `b78908ef`. Ready orders rise from 70 to 114. Choosing a different line resets the preview to stock.
 
 The selector lists in-transit lines for short items with a commitment on or before dispatch. Overdue status is fixed at 11 December. The suggestions follow affected order count, unit gap and item ID, then commitment date, ETA and shipment ID. A custom quantity uses a hypothetical lot expiring on the first acceptable day. Unreleased units remain on hold. In the five sample cases the dates come from the CSV instead.
+
+## Before changing the packing list
+
+On **23 December**, use the same **+440** receipt throughout. The default receipt makes 55 orders ready and displaces 16 that previously fit. All 16 now need gingerbread cookies. The warehouse has 140 eligible packs for demand of 233. [Inspect the original gap](docs/trade-offs.png).
+
+| Priority | Ready | Original 150 now waiting | Change in ready value vs. default receipt |
+|---|---:|---:|---:|
+| Default priority | 189 | 16 | $0.00 |
+| Keep 33735183 | 188 | 15 | −$124.96 |
+| Keep 3760cbee alone | 190 | 15 | +$174.97 |
+| Keep both orders | 188 | 14 | −$39.98 |
+| Keep displaced (16) | 187 | 9 | −$259.93 |
+| Keep original list (150) | 186 | 0 | −$654.86 |
+
+1. **Keep 33735183** moves $114.98 in and $239.94 out. Orders `9ad1f6cd` and `b27fa38f` were due to ship on 17 December, a day earlier than the protected order. Open an affected order to see its recipe and shortage or planned picks. The protected order gets three packs from lot `258f96f8`. On 23 December it has 22 days left. On 24 December, that lot is too short-dated.
+2. Open **Choose individual orders**, clear `33735183`, select only `3760cbee` and click **Preview selected (1)**. Compared with default priority, one more order is ready and ready value increases by $174.97. Order `b27fa38f` still loses its place. Verify the customer commitment with dispatch before prioritizing it.
+3. **Keep displaced (16)** restores those orders but moves 18 others back to waiting compared with the default receipt. Nine of those 18 were on the original stock-only list. **Keep original list (150)** preserves all 150 and adds 36 others. Compared with the default receipt, this restores 16 orders at the expense of 19 with earlier ship dates.
+
+The protected group is a hypothetical selection. The snapshot does not establish which orders Sam has promised. The planner keeps the usual order within each group and allocates the protected group first. **Now waiting** and **Now ready** compare against the same receipt under default priority. The queue filters still compare against stock alone. **Default priority** removes the override. Changing the date or receipt also clears it. Power BI shows the original scenarios without priority overrides.
 
 ## How the numbers are built
 
@@ -151,6 +170,7 @@ Expect lot `37cc8de1-a77f-4486-a07b-b07cfdb335d2`, 670 available and 22 days rem
 | `/packing/plan` | Monday stock baseline, ranked gaps, inbound evidence and allocated picks. |
 | `/packing/plan?shipDate=2026-12-14&scenario=bridge` | 140 ready. Valid alternatives are `stock`, `pending`, `partial`, `short` and `full`. |
 | `/packing/plan?shipDate=2026-12-23&scenario=full` | Inspect `changes` and the changed orders’ `previousMissing` fields. |
+| `/packing/plan?shipDate=2026-12-23&scenario=full&protect=ready` | Keep all stock-ready orders. Use `displaced` for the original 16 or a comma-separated list of 1–16 distinct full IDs from that group. The optional `protection` object compares with the same receipt under default priority. Invalid, duplicate or ineligible selections return HTTP 400. |
 | `/packing/plan?shipDate=2026-12-29&scenario=line:b78908ef-5515-4f50-949d-a0eedda86a21-10:460` | 114 ready. Use `line:<shipment-line-ID>:<whole units>` up to that line’s quantity. |
 | `/packing/holds/PART006` | At the Friday snapshot, three lots totaling 2,849 units. |
 | `/packing/readings` | Live and replay timestamps, age, stale flag, recent issues and automatic poll statistics. |

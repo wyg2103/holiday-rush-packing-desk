@@ -13,6 +13,7 @@ from client import request
 START = date(2026, 12, 11)
 MONDAY = date(2026, 12, 14)
 END = date(2027, 1, 31)
+FULL_LOTS = (("QC-A", "2027-12-31", 49), ("QC-B", "2027-12-31", 1), ("QC-C", "2028-01-31", 390))
 
 
 def source():
@@ -163,9 +164,7 @@ def check_monday(orders, eligible, baseline):
     assert shipment["shipmentUnits"] == 870 and shipment["line"] == shipment["shipment"] + "-30"
     assert [(r["supplier"],r["units"]) for r in part["alternatives"][:2]] == [("SUP-0004",210),("SUP-0002",430)]
     assert shipment["po"] == "2f68421d-1b40-48d9-ad24-8b4606521a6e"
-    a = ("QC-A", "2027-12-31", 49)
-    b = ("QC-B", "2027-12-31", 1)
-    c = ("QC-C", "2028-01-31", 390)
+    a, b, c = FULL_LOTS
     for key, lots, held, short, ready in [
         ("pending", [], 440, 0, 117), ("partial", [a], 391, 0, 139),
         ("bridge", [a,b], 390, 0, 140), ("short", [a], 390, 1, 139), ("full", [a,b,c], 0, 0, 140)
@@ -203,6 +202,60 @@ def check_changes(before, after):
     assert after["changes"] == dict(newlyReady=counts["newlyReady"], backToWaiting=counts["backToWaiting"],
                                     netReadyCents=net)
     assert after["readyCents"] - before["readyCents"] == net
+
+
+def check_protection(stock, day, orders, eligible):
+    def ready_ids(plan):
+        return {o["order"] for o in plan["orders"] if not o["missing"]}
+
+    url = f"/packing/plan?shipDate={day}&scenario=full"
+    default = request(url)
+    audit(default, orders, day, eligible, FULL_LOTS)
+    check_changes(stock, default)
+    assert "protection" not in stock and "protection" not in default
+    assert (stock["ready"], default["ready"], default["readyCents"]) == (150, 189, 1415720)
+    assert default["changes"] == dict(newlyReady=55, backToWaiting=16, netReadyCents=420920)
+    original, usual = ready_ids(stock), ready_ids(default)
+    displaced = original - usual
+    first = "33735183-9ff2-45e1-9060-dcd002153c5d"
+    second = "3760cbee-dbec-426d-b4cf-cfc5b3079987"
+    assert {first, second} <= displaced
+    for choice, protected, ready, cents, lost in [
+        (first, {first}, 188, 1403224, 15),
+        (second, {second}, 190, 1433217, 15),
+        (second + "," + first, {first, second}, 188, 1411722, 14),
+        ("displaced", displaced, 187, 1389727, 9),
+        ("ready", original, 186, 1350234, 0),
+    ]:
+        plan = request(url + "&" + urlencode(dict(protect=choice)))
+        assert plan["scenario"] == "full" and plan["inventory"] == stock["inventory"]
+        # Keep the original priority within each group, even for a reversed selection.
+        queued = {key: orders[key] for key in sorted(orders, key=lambda k: k not in protected)}
+        audit(plan, queued, day, eligible, FULL_LOTS)
+        check_changes(stock, plan)
+        actual = ready_ids(plan)
+        assert protected <= actual and len(original - actual) == lost
+        assert (plan["ready"], plan["readyCents"]) == (ready, cents), choice
+        comparison = plan["protection"]
+        assert comparison["defaultReady"] == default["ready"]
+        assert comparison["defaultReadyCents"] == default["readyCents"]
+        for field, expected in (("protectedOrders", protected), ("displaced", displaced),
+                                ("movedIn", actual - usual), ("movedOut", usual - actual)):
+            assert sorted(comparison[field]) == sorted(expected), (choice, field)
+
+    for path in (url + "&protect=", url + "&protect=unknown", url + "&protect=" + first[:8],
+                 url + "&protect=" + first + "," + first, url + "&protect=ready&protect=displaced",
+                 url + "&protect=" + min(original & usual), f"/packing/plan?shipDate={day}&protect=ready",
+                 f"/packing/plan?shipDate={day + timedelta(days=1)}&scenario=full&protect={first}"):
+        try:
+            request(path)
+        except HTTPError as exc:
+            with exc:
+                assert exc.code == 400 and json.load(exc)["error"], path
+        else:
+            raise AssertionError(f"Unexpectedly accepted {path}")
+    assert request(url) == default and request(f"/packing/plan?shipDate={day}") == stock
+    print("Verified five protection previews, earlier-order displacement, lot picks and unchanged defaults.")
 
 
 def check_inbound(db, plan, day, orders, eligible):
@@ -243,11 +296,6 @@ def check_inbound(db, plan, day, orders, eligible):
             assert preview["ready"] == 140 and preview["changes"]["netReadyCents"] == 197458
         if str(day) == "2026-12-29":
             assert (first["item"], first["gap"], plan["ready"], preview["ready"]) == ("PART003",415,70,114)
-    if str(day) == "2026-12-23":
-        full = request("/packing/plan?shipDate=2026-12-23&scenario=full")
-        check_changes(plan, full)
-        assert (plan["ready"],full["ready"]) == (150,189)
-        assert full["changes"] == dict(newlyReady=55,backToWaiting=16,netReadyCents=420920)
     return len(trials)
 
 
@@ -280,6 +328,8 @@ def check_days(db):
         trials += check_inbound(db, plan, day, orders, eligible)
         if day == MONDAY:
             check_monday(orders, eligible, plan)
+        if day == date(2026, 12, 23):
+            check_protection(plan, day, orders, eligible)
     print(f"Audited {trials} custom lines, order value, both directions of reallocation and inbound identity.")
     print(f"Verified {lookups} item/date REST lookups and every order and lot on all 52 ship dates.")
 

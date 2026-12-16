@@ -86,6 +86,53 @@ class Allocation(TestCase):
                     "ship-30:02", "ship-30:2:1", "ship-30:" + "9" * 5000):
             self.assertEqual(dispatch_plan(source, stock, DAY, "line:" + bad), {"error": "unknown_scenario"})
 
+    def test_priority_preview_can_displace_a_different_original_order(self):
+        # Adding one unit of A lets the first order take B. Protecting B for the
+        # third order instead lets the second take C, which used to cover the fourth.
+        queue = [order("one", {"A":1,"B":1}), order("two", {"A":1,"C":1}),
+                 order("three", {"B":1}), order("four", {"C":1})]
+        for n,r in enumerate(queue):
+            r["valueCents"] = 100 * (n+1)
+        source = dict(queue=queue, products={"A":"Candy","B":"Box","C":"Card"}, recipes={}, cases={},
+                      inbound=[dict(item="A", line="dock", shipment="ship", units=1, committed=str(DAY), overdue=True)])
+        stock = [lot("box",1,item="B"),lot("card",1,item="C")]
+        key = "line:dock:1"
+        original = deepcopy((source,stock))
+        regular = dispatch_plan(source,stock,DAY,key)
+        self.assertNotIn("protection",regular)
+        self.assertEqual([r["order"] for r in regular["orders"] if not r["missing"]],["one","four"])
+        chosen = dispatch_plan(source,stock,DAY,key,"three")
+        self.assertEqual(chosen["protection"],dict(protectedOrders=["three"],displaced=["three"],
+            defaultReady=2,defaultReadyCents=500,movedIn=["two","three"],movedOut=["one","four"]))
+        self.assertEqual(chosen["changes"],dict(newlyReady=1,backToWaiting=1,netReadyCents=-200))
+        self.assertEqual(chosen["readyCents"],500)
+        self.assertEqual([r["order"] for r in chosen["orders"]],["three","one","two","four"])
+        self.assertEqual([r["previousMissing"] for r in chosen["orders"] if "previousMissing" in r],[{"A":1},{}])
+        self.assertEqual([p["lot"] for r in chosen["orders"] for p in r["picks"]],["box","WHAT-IF-dock","card"])
+        self.assertEqual(dispatch_plan(source,stock,DAY,key,"displaced"),chosen)
+        all_ready = dispatch_plan(source,stock,DAY,key,"ready")
+        self.assertEqual(all_ready["changes"],dict(newlyReady=0,backToWaiting=0,netReadyCents=0))
+        self.assertEqual(all_ready["protection"]["protectedOrders"],["three","four"])
+        for choice in ["one","four","three,","three,three","th","THREE","unknown"]:
+            self.assertEqual(dispatch_plan(source,stock,DAY,key,choice), {"error":"invalid_protection"})
+        self.assertEqual(dispatch_plan(source,stock,DAY,"stock","ready"), {"error":"invalid_protection"})
+        self.assertEqual(dispatch_plan(source,stock,DAY,key),regular)
+        self.assertEqual((source,stock),original)
+
+    def test_selected_group_preserves_order_and_pick_boundaries(self):
+        queue = [order("first", {"A":1,"B":17})]+[order(str(n), {"B":1}) for n in range(17)]
+        source = dict(queue=queue,products={"A":"Candy","B":"Box"},recipes={},inbound=[],
+                      cases={"trial":dict(item="A",lots=[
+                          dict(lot="new", units=1, inspection="released", expires="2027-01-05")])})
+        stock = [lot("old",100,"2027-01-04","B"),lot("eligible",17,"2027-01-05","B")]
+        selection = ",".join(str(n) for n in reversed(range(16)))
+        preview = dispatch_plan(source,stock,DAY,"trial",selection)
+        self.assertEqual(preview["protection"]["protectedOrders"],[str(n) for n in range(16)])
+        self.assertEqual([p["lot"] for r in preview["orders"] for p in r["picks"]],["eligible"]*17)
+        self.assertEqual(dispatch_plan(source,stock,DAY,"trial",selection+",16"),{"error":"invalid_protection"})
+        self.assertEqual(dispatch_plan(source,stock,DAY,"trial","displaced")["ready"],17)
+        self.assertEqual(dispatch_plan(source,stock,date(2026,12,15),"trial","0"),{"error":"invalid_protection"})
+
     def test_fraction_or_incompatible_unit_cannot_round_up(self):
         for row in [lot("x", 2.5), dict(lot("x", 1), unit="Case")]:
             with self.subTest(row=row), self.assertRaisesRegex(ValueError, "whole Each"):

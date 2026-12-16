@@ -111,8 +111,25 @@
             <button data-filter="unchanged"></button>
           </div>
         </div>
+        <details id="protection" hidden>
+          <summary id="protectTitle"></summary>
+          <p id="protectHint"></p>
+          <div class="keep-actions">
+            <button type="button" id="keepFirst"></button>
+            <button type="button" id="keepDisplaced"></button>
+            <button type="button" id="keepReady"></button>
+            <button type="button" id="keepDefault">Default priority</button>
+          </div>
+          <details id="keepChoices">
+            <summary>Choose individual orders</summary>
+            <div id="keepList"></div>
+            <button type="button" class="primary" id="keepSelected" disabled>Preview selected</button>
+          </details>
+          <div id="keepResult" role="status"></div>
+          <div id="keepMoves"></div>
+        </details>
         <div class="bar queue-search">
-          <p class="muted"><span id="earlier"></span> Earliest commitment first. Open an order for its recipe and lots.</p>
+          <p class="muted"><span id="earlier"></span> <span id="sequence">Earliest commitment first.</span> Open an order for its recipe and lots.</p>
           <input id="search" type="search" aria-label="Find an order or customer" placeholder="Find order or customer">
         </div>
         <div id="orders"></div>

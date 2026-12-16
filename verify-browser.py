@@ -164,6 +164,63 @@ def run():
             check("el('pageNote').innerText === '1–8 of 55'")
             click('[data-filter=unchanged]')
             check("el('pageNote').innerText === '1–8 of 170'")
+            check("!el('protection').hidden && !el('protection').open && "
+                  "el('protectTitle').innerText.includes('Review 16 displaced orders')")
+            click('#protectTitle')
+            check("el('protection').open && el('keepFirst').innerText.includes('33735183')")
+            click('#keepFirst')
+            check("el('ready').textContent === '188' && el('protection').open && "
+                  "['-$124.96','2 orders due before','258f96f8','Last eligible ship day'].every(s=>el('keepResult').innerText.includes(s)) && "
+                  "['9ad1f6cd','b27fa38f','$239.94','$114.98'].every(s=>el('keepMoves').innerText.includes(s))")
+            check("el('protectTitle').getBoundingClientRect().top >= 0 && "
+                  "el('keepMoves').getBoundingClientRect().bottom <= innerHeight && "
+                  "['c89ee14d','41e15c52','Jan 14, 2027'].every(s=>el('keepResult').innerText.includes(s))")
+            shot('protected-order')
+            click('#keepMoves details:last-child button')
+            check("el('orders').childElementCount === 1 && ['33735183','Protected in preview','258f96f8','2027-01-14']"
+                  ".every(s=>el('orders').innerText.includes(s))")
+            click('#keepChoices summary')
+            click('#keepList input[value^=\"3760cbee\"]')
+            check("el('keepSelected').textContent.includes('(2)')")
+            click('#keepSelected')
+            check("el('ready').textContent === '188' && el('keepResult').innerText.includes('-$39.98')")
+            click('#keepChoices summary')
+            click('#keepList input[value^=\"33735183\"]')
+            click('#keepSelected')
+            check("el('ready').textContent === '190' && el('keepResult').innerText.includes('+$174.97') && "
+                  "el('keepMoves').innerText.includes('b27fa38f')")
+            click('#keepDisplaced')
+            check("el('ready').textContent === '187' && el('protectTitle').innerText.includes('9 from the original') && "
+                  "el('keepResult').innerText.includes('-$259.93')")
+            size(390, 845)
+            check("document.documentElement.scrollWidth <= innerWidth")
+            click('#keepReady')
+            check("el('ready').textContent === '186' && el('keepResult').innerText.includes('-$654.86') && "
+                  "el('keepMoves').innerText.includes('Now waiting · 19') && el('protectTitle').innerText.includes('0 from the original') && "
+                  "el('keepResult').innerText.includes('112 of 150 protected orders') && "
+                  "el('protectTitle').getBoundingClientRect().top >= 0 && el('keepResult').getBoundingClientRect().top < innerHeight && "
+                  "document.documentElement.scrollWidth <= innerWidth")
+            shot('protected-mobile')
+            size(1440, 960)
+            click('#keepDefault')
+            check("el('ready').textContent === '189' && !el('protection').open && !el('keepResult').textContent && "
+                  "el('changeFilters').innerText.includes('Back to waiting 16')")
+            click('#inspections summary')
+            script("el('units').value = 440")
+            click('#release button')
+            check("el('ready').textContent === '189' && el('impact').innerText.includes('Custom · 440 eligible')")
+            click('#protectTitle')
+            click('#keepFirst')
+            check("el('ready').textContent === '188' && el('impact').innerText.includes('Custom · 440 eligible') && "
+                  "el('inspectionRows').textContent.includes('WHAT-IF-') && el('keepResult').innerText.includes('-$124.96')")
+            click('[data-case=full]')
+            check("el('ready').textContent === '189' && el('impact').innerText.includes('Sample · 440 eligible') && "
+                  "!el('protection').open && !el('keepResult').textContent && !el('keepList').querySelector(':checked')")
+            click('#protectTitle')
+            click('#keepFirst')
+            check("el('ready').textContent === '188'")
+            change_day('2026-12-24')
+            check("el('ready').textContent === '128' && el('protection').hidden && !el('keepResult').textContent")
             change_day('2026-12-29')
             check("el('ready').textContent === '70' && el('line').value.startsWith('b78908ef') && "
                   "el('decision').textContent.includes('415') && el('simPart').textContent.includes('460 of 1,090')")
@@ -283,6 +340,21 @@ def run():
             cdp("Network.setBlockedURLs", urls=["*/packing/plan?*scenario=*"])
             click('[data-case=full]')
             check(stock + " && el('status').textContent.includes('Preview failed')")
+            cdp("Network.setBlockedURLs", urls=["*/packing/plan?*protect=*"])
+            change_day('2026-12-23')
+            check("el('ready').textContent === '150'")
+            click('[data-case=full]')
+            check("el('ready').textContent === '189' && !el('protection').hidden")
+            click('#protectTitle')
+            click('#keepFirst')
+            check("el('ready').textContent === '150' && el('protection').hidden && !el('keepResult').textContent && "
+                  "el('status').textContent.includes('Preview failed') && el('mode').textContent === 'Stock only'")
+            cdp("Network.setBlockedURLs", urls=[])
+            click('[data-case=full]')
+            check("el('ready').textContent === '189' && !el('status').classList.contains('fail') && !el('status').textContent")
+            click('#protectTitle')
+            click('#keepFirst')
+            check("el('ready').textContent === '188' && el('keepResult').innerText.includes('-$124.96')")
             cdp("Network.setBlockedURLs", urls=["*/packing/plan?*"])
             change_day('2026-12-20')
             check("el('status').textContent.includes('Could not calculate') && el('planArea').hidden && "

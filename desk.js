@@ -175,7 +175,8 @@ function explainOrder(order) {
     const before = Object.entries(order.previousMissing);
     panel.append(node('strong', before.length ? 'Newly ready · previously missing ' +
       before.map(([part,n]) => n + ' × ' + current.products[part]).join(', ') :
-      'Back to waiting · earlier orders now consume stock this order needed.'));
+      current.protection ? 'Back to waiting · higher-priority orders now use stock this order needed.' :
+        'Back to waiting · earlier orders now consume stock this order needed.'));
   }
   for (const [sku, qty] of Object.entries(order.baskets)) {
     panel.append(node('p', qty + ' × ' + current.products[sku] + ' (' + sku + ')'));
@@ -193,6 +194,9 @@ function explainOrder(order) {
         (pick.simulated ? ' · SIMULATED ' : ' · Lot ') + pick.lot + ' · expires ' + pick.expires));
     }
     panel.append(node('strong','Planned picks · no reservation'), list);
+    if (order.picks.some(p => !p.simulated && p.expires === current.firstExpiry)) {
+      panel.append(node('strong','Last eligible ship day for a physical lot. Recheck the plan if shipping slips by one day.'));
+    }
   }
   return panel;
 }
@@ -236,6 +240,7 @@ function renderQueue() {
     const row = node('details', undefined, blocked.length ? 'order' : 'order good');
     const summary = node('summary');
     const id = node('strong', order.order.slice(0,8) + ' · ' + order.customer);
+    if (current.protection?.protectedOrders.includes(order.order)) id.append(node('small','Protected in preview'));
     if (order.previousMissing) id.append(node('small', blocked.length ? 'Back to waiting' : 'Newly ready'));
     summary.append(id,
       node('span','Due ' + dayLabel(order.due)), node('span', amount + (amount === 1 ? ' basket' : ' baskets') + ' · ' + money(order.valueCents)),
@@ -336,7 +341,8 @@ function renderSimulator(plan) {
   if (focus) [...document.querySelectorAll('[data-case]')].find(b => b.dataset.case === focus)?.focus({preventScroll:true});
   if (selected) {
     const delta = plan.changes.newlyReady - plan.changes.backToWaiting;
-    text('impact', plan.ready + ' of ' + plan.total + ' ready · ' + signed(delta) + ' orders vs. stock · ' +
+    text('impact', (key.startsWith('line:') ? 'Custom' : 'Sample') + ' · ' + selected.released + ' eligible · ' +
+      plan.ready + ' of ' + plan.total + ' ready · ' + signed(delta) + ' orders vs. stock · ' +
       selected.held + ' held by QA · ' + selected.short + ' short dated');
     detail.append(node('div', selected.label + ' · ' + selected.line));
     for (const lot of selected.lots) {
@@ -371,7 +377,114 @@ function renderReadiness() {
     (plan.scenario === 'stock' ? ' · stock only' : ' · SIMULATION'));
 }
 
-function renderPlan(plan) {
+function showChangedOrder(id) {
+  filter = 'all';
+  page = 0;
+  el('search').value = id;
+  renderQueue();
+  const row = el('orders').querySelector('details');
+  row.open = true;
+  row.querySelector('summary').focus();
+}
+
+function movementList(title, rows) {
+  const group = node('details');
+  const amount = rows.reduce((sum,r) => sum + r.valueCents, 0);
+  group.append(node('summary', title + ' · ' + rows.length + ' · ' + money(amount)));
+  const box = node('div', undefined, 'movement');
+  for (const r of rows) {
+    const button = node('button', r.order.slice(0,8) + ' · ' + r.customer + ' · ' + money(r.valueCents));
+    button.append(node('small', 'Ship by ' + dayLabel(r.due) + ' · View order →'));
+    button.addEventListener('click', () => showChangedOrder(r.order));
+    box.append(button);
+  }
+  group.append(box);
+  group.open = rows.length > 0 && rows.length <= 3;
+  return group;
+}
+
+function updateSelection() {
+  const n = el('keepList').querySelectorAll(':checked').length;
+  el('keepSelected').disabled = !n || n > 16;
+  text('keepSelected', n > 16 ? 'Select up to 16 orders' : 'Preview selected (' + n + ')');
+}
+
+function renderProtection(plan, selection) {
+  const info = plan.protection;
+  const panel = el('protection');
+  text('sequence', info ? 'Protected orders first, then earliest commitment.' : 'Earliest commitment first.');
+  panel.hidden = !info && !plan.changes?.backToWaiting;
+  panel.open = Boolean(info);
+  for (const id of ['keepList','keepResult','keepMoves']) el(id).replaceChildren();
+  el('keepChoices').open = false;
+  if (panel.hidden) return;
+  const lookup = new Map(plan.orders.map(o => [o.order,o]));
+  const candidates = info ? info.displaced.map(id => lookup.get(id)) :
+    plan.orders.filter(o => o.previousMissing && Object.keys(o.missing).length);
+  const held = new Set(info?.protectedOrders);
+  const first = candidates[0].order;
+  const original = plan.ready - plan.changes.newlyReady + plan.changes.backToWaiting;
+  text('protectTitle', info ? 'Priority preview · ' + held.size + ' protected · ' +
+    plan.changes.backToWaiting + ' from the original list now waiting' :
+    'Review ' + candidates.length + (candidates.length === 1 ? ' displaced order' : ' displaced orders') + ' · Try protecting a commitment');
+  text('protectHint', 'Assume selected orders were promised to customers. They go first. Everyone else stays in queue order. This preview reserves nothing.');
+  text('keepFirst', 'Keep ' + first.slice(0,8));
+  text('keepDisplaced', 'Keep displaced (' + candidates.length + ')');
+  text('keepReady', 'Keep original list (' + original + ')');
+  for (const [id,key] of [['keepFirst',first],['keepDisplaced','displaced'],['keepReady','ready'],['keepDefault','']]) {
+    const button = el(id);
+    button.setAttribute('aria-pressed', String(selection === key));
+    button.onclick = () => preview(plan.scenario, key);
+  }
+  for (const r of candidates) {
+    const label = node('label');
+    const input = node('input');
+    input.type = 'checkbox';
+    input.value = r.order;
+    input.checked = selection !== 'ready' && held.has(r.order);
+    const desc = node('span',r.order.slice(0,8) + ' · ' + r.customer);
+    desc.append(node('small',dayLabel(r.due) + ' · ' + money(r.valueCents)));
+    label.append(input,desc);
+    el('keepList').append(label);
+  }
+  updateSelection();
+  if (!info) return;
+  const out = info.movedOut.map(id => lookup.get(id));
+  const added = info.movedIn.map(id => lookup.get(id));
+  const difference = plan.readyCents - info.defaultReadyCents;
+  const result = el('keepResult');
+  result.append(node('strong', 'Same receipt vs. default priority · ' + info.defaultReady + ' → ' + plan.ready + ' ready · ' +
+    (difference > 0 ? '+' : '') + money(difference) + ' in ready order value'));
+  const latest = candidates.filter(o => held.has(o.order)).map(o => o.due).sort().at(-1);
+  const earlier = out.filter(o => o.due < latest);
+  if (earlier.length) result.append(node('p', earlier.length + (earlier.length === 1 ? ' order due before ' :
+    ' orders due before ') + dayLabel(latest) + (earlier.length === 1 ? ' now waits.' : ' now wait.') +
+    ' Check those ship dates before confirming the switch.'));
+  const lastDay = p => !p.simulated && p.expires === plan.firstExpiry;
+  const atLimit = info.protectedOrders.filter(id => lookup.get(id).picks.some(lastDay));
+  if (atLimit.length) {
+    const warning = node('div', undefined, 'expiry-warning');
+    const subject = held.size === 1 ? 'Order ' + atLimit[0].slice(0,8) :
+      atLimit.length + ' of ' + held.size + ' protected orders';
+    warning.append(node('strong', 'Last eligible ship day · ' + subject +
+      (atLimit.length === 1 ? ' uses' : ' use') + ' stock expiring ' +
+      dayLabel(plan.firstExpiry) + '. Recheck if dispatch slips.'));
+    if (held.size === 1) {
+      for (const p of lookup.get(atLimit[0]).picks.filter(lastDay)) {
+        warning.append(node('div', p.units + ' × ' + plan.products[p.item] + ' · lot ' + p.lot.slice(0,8)));
+      }
+    }
+    result.append(warning);
+  }
+  el('keepMoves').append(movementList('Now waiting',out),movementList('Now ready',added));
+}
+el('keepList').addEventListener('change',updateSelection);
+el('keepSelected').addEventListener('click', () => {
+  const ids = [...el('keepList').querySelectorAll(':checked')].map(input => input.value);
+  preview(current.scenario,ids.join(','));
+});
+
+function renderPlan(plan, selection='') {
   current = plan;
   text('total', fmt(plan.total));
   text('basketCount', fmt(plan.baskets) + ' baskets still to ship');
@@ -381,6 +494,7 @@ function renderPlan(plan) {
   renderDecision(plan);
   renderSimulator(plan);
   renderMaterials(plan);
+  renderProtection(plan, selection);
   filter = plan.waiting ? 'waiting' : 'ready';
   page = 0;
   el('search').value = '';
@@ -390,21 +504,28 @@ function renderPlan(plan) {
 }
 
 let planVersion = 0;
-async function preview(key) {
+async function preview(key, protect='') {
   const version = ++planVersion;
   const base = baseline;
+  const reviewing = protect || (current?.protection && current.scenario === key);
   current = null;
+  el('status').className = '';
   text('status','');
   text('impact','Calculating an inspection scenario…');
   renderReadiness();
   for (const id of ['queue','gaps','inspections']) el(id).hidden = true;
   document.querySelector('.action').style.visibility = 'hidden';
   try {
-    const plan = key === 'stock' ? base :
-      await read('plan?' + new URLSearchParams({shipDate:base.day,scenario:key}));
+    const params = new URLSearchParams({shipDate:base.day,scenario:key});
+    if (protect) params.set('protect',protect);
+    const plan = key === 'stock' ? base : await read('plan?' + params);
     if (version !== planVersion) return;
-    if (plan.day !== base.day || plan.scenario !== key) throw Error('Mismatched plan');
-    renderPlan(plan);
+    if (plan.day !== base.day || plan.scenario !== key || Boolean(protect) !== Boolean(plan.protection)) throw Error('Mismatched plan');
+    renderPlan(plan, protect);
+    if (reviewing && !el('protection').hidden) {
+      el('protectTitle').focus({preventScroll:true});
+      el('protection').scrollIntoView({block:'start'});
+    }
     text('status','');
   } catch (err) {
     if (version !== planVersion) return;
