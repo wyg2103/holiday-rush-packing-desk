@@ -255,9 +255,189 @@ def run():
             view('dispatch')
             click('#trackRecord')
             check("!document.querySelector('[data-view=suppliers]').hidden")
+            check("el('supplierChoice').value === 'SUP-0003'")
             check("el('call').innerText.includes('88 orders') && el('call').innerText.includes('only 3') && "
                   "el('supplierRows').rows[0].innerText.includes('SUP-0005')")
             shot('suppliers')
+
+            def choose(control, value):
+                script("const input = el(" + json.dumps(control) + "); input.value = " + json.dumps(value) +
+                       "; input.dispatchEvent(new Event('change', {bubbles:true}))")
+
+            def supplier_report(code, values):
+                choose('supplierChoice', code)
+                check("el('supplierChoice').value === " + json.dumps(code) + " && " + json.dumps(values) +
+                      r".every(v => el('supplierSummary').innerText.match(/\d+(?:\.\d+)?%?/g)?.includes(v))")
+
+            supplier_report('', ['79.4%', '58.7%', '410', '32', '700'])
+            check("el('supplierLines').rows.length === 6 && el('mondayPriority').innerText.trim().length > 0")
+            priority = script("return el('mondayPriority').innerText")
+            supplier_report('SUP-0005', ['55.8%', '56.7%', '67', '3', '117'])
+            check("el('supplierLines').rows.length === 2 && [...el('supplierLines').rows].every(r => "
+                  "r.innerText.includes('2026-12-13') && !r.innerText.includes('d9882c88'))")
+            check("el('mondayPriority').innerText === " + json.dumps(priority))
+            supplier_report('SUP-0003', ['85.2%', '64.9%', '71', '8', '100'])
+            check("[...el('supplierLines').rows].some(r => ['call','2026-12-09','d9882c88','30','440','870','2f68421d']"
+                  ".every(s => r.innerText.toLowerCase().includes(s)))")
+            check("el('mondayPriority').innerText === " + json.dumps(priority))
+            shot('supplier-call')
+            choose('supplierChoice', 'SUP-0001')
+            check("!el('supplierLines').rows.length && !el('noLines').hidden && "
+                  "el('mondayPriority').innerText === " + json.dumps(priority))
+            size(375, 812)
+            check("document.documentElement.scrollWidth <= innerWidth && el('supplierChoice').getClientRects().length")
+            supplier_report('', ['79.4%', '58.7%', '410', '32', '700'])
+            check("el('supplierLines').rows.length === 6 && document.documentElement.scrollWidth <= innerWidth")
+            view('dispatch')
+
+            # A call belongs to one date and inbound line. It does not confirm a receipt.
+            click('#handoff summary')
+            check("['2f68421d','d9882c88','line 30','440','870'].every(s => el('handoffLine').innerText.includes(s)) && "
+                  "el('handoffStock').innerText.includes('$1,974.58') && document.documentElement.scrollWidth <= innerWidth")
+            choose('handoffOutcome', 'waiting')
+            choose('handoffFollowUp', '10000-01-01')
+            choose('handoffOutcome', 'unavailable')
+            click('[data-case=partial]')
+            check("el('ready').textContent === '139' && el('handoffOutcome').value === 'unavailable' && "
+                  "el('handoffDownload').disabled && el('handoffPrint').disabled")
+            click('#clearFollowUp')
+            click('[data-case=stock]')
+            check(stock + " && !el('handoffDownload').disabled")
+            choose('handoffOutcome', 'waiting')
+            choose('handoffFollowUp', '2026-12-15')
+            check("el('handoffAction').innerText.includes('Escalate now') && el('ready').innerText === '117'")
+            choose('handoffFollowUp', '2026-12-14')
+            script("el('line').selectedIndex = 1; el('line').dispatchEvent(new Event('change'))")
+            check("el('handoffOutcome').value === 'pending' && !el('handoffFollowUp').value")
+            choose('handoffOutcome', 'unavailable')
+            check("el('handoffAction').innerText.includes('Exclude this line') && el('ready').innerText === '117'")
+            script("el('line').selectedIndex = 0; el('line').dispatchEvent(new Event('change'))")
+            check("el('handoffOutcome').value === 'waiting' && el('handoffFollowUp').value === '2026-12-14'")
+            script("el('handoff').scrollIntoView()")
+            shot('handoff-mobile')
+
+            # The Power BI walkthrough compares each receipt with stock on the same ship date.
+            # Ready, waiting, newly ready, back to waiting, net cents, released, held and short dated.
+            plans = [
+                [117, 23, 0, 0, 0, 0, 0, 0],
+                [117, 23, 0, 0, 0, 0, 440, 0],
+                [139, 1, 22, 0, 184461, 49, 391, 0],
+                [140, 0, 23, 0, 197458, 50, 390, 0],
+                [139, 1, 22, 0, 184461, 49, 390, 1],
+                [140, 0, 23, 0, 197458, 440, 0, 0],
+                [150, 91, 0, 0, 0, 0, 0, 0],
+                [189, 52, 55, 16, 420920, 440, 0, 0],
+                [70, 243, 0, 0, 0, 0, 0, 0],
+                [114, 199, 44, 0, 276440, 460, 0, 0],
+            ]
+            for number, values in enumerate(plans, 1):
+                key = f"{number:02d}"
+                day, expiry, part = (('14', '2027-01-05', 'PART001') if number <= 6 else
+                                     ('23', '2027-01-14', 'PART001') if number <= 8 else
+                                     ('29', '2027-01-20', 'PART003'))
+                choose('reportPlan', key)
+                check(f"el('reportPlan').value === '{key}' && el('day').value === '2026-12-{day}' && "
+                      f"el('reportSummary').dataset.plan === '{key}' && el('reportSummary').getClientRects().length && "
+                      f"el('ready').textContent === '{values[0]}' && el('total').textContent === '{sum(values[:2])}' && "
+                      f"el('planFacts').textContent.includes('{part}') && el('planFacts').textContent.includes('{expiry}') && "
+                      "document.documentElement.scrollWidth <= innerWidth")
+                observed = script("""
+                    return ['Ready','Waiting','Joined','Dropped','Cents','Released','Held','Short'].map(key => {
+                        const field = el('fact' + key);
+                        return field.getClientRects().length && field.innerText.trim() ? field.value : null;
+                    });
+                """)
+                assert observed == list(map(str, values)), (key, observed, values)
+                if number in (3, 5):
+                    check("['071ff5a0','CUST007','$129.97'].every(s => el('orders').innerText.includes(s))")
+                if number == 5:
+                    check("el('handoffReceipt').innerText.includes('49 eligible') && "
+                          "el('handoffReceipt').innerText.includes('1 short dated') && "
+                          "el('handoffOrders').innerText.includes('071ff5a0')")
+                    size(1440, 960)
+                if number == 8:
+                    check("el('factCents').innerText.includes('$4,209.20')")
+                    check("el('handoffOutcome').value === 'pending' && !el('handoffFollowUp').value && "
+                          "el('handoffOrders').querySelectorAll('li').length === 16")
+                    script("el('handoff').open=false; el('reportPlan').closest('article').scrollIntoView()")
+                    shot('release-impact')
+                    click('#handoff summary')
+                    click('[data-filter=backToWaiting]')
+                    check("el('pageNote').innerText === '1–8 of 16' && el('orders').innerText.includes('33735183')")
+                    click('#protectTitle')
+                    click('#keepFirst')
+                    check("el('ready').textContent === '188' && el('reportSummary').hidden && !el('reportPlan').value")
+                    check("el('handoffDecision').innerText.includes('15 back to waiting') && "
+                          "el('handoffPriority').innerText.includes('-$124.96') && "
+                          "el('handoffOrders').querySelectorAll('li').length === 18")
+                    choose('handoffOutcome','expected')
+                    script("el('handoff').scrollIntoView()")
+                    shot('shift-handoff')
+                    # Read the actual text blob in memory. No file is created on the runner.
+                    script("""
+                        const original = HTMLAnchorElement.prototype.click;
+                        const makeURL = URL.createObjectURL;
+                        URL.createObjectURL = blob => {
+                            blob.text().then(t => window.sheetText = t);
+                            return makeURL(blob);
+                        };
+                        HTMLAnchorElement.prototype.click = function () {
+                            window.sheetName = this.download;
+                        };
+                        try { el('handoffDownload').click(); }
+                        finally { HTMLAnchorElement.prototype.click = original; URL.createObjectURL = makeURL; }
+                    """)
+                    check("window.sheetName === 'shift-handoff-2026-12-23.txt' && window.sheetText && "
+                          "['SIMULATION','Supplier expects delivery','9ad1f6cd','b27fa38f','33735183','-$124.96','15 back to waiting']"
+                          ".every(s => window.sheetText.includes(s)) && !window.sheetText.includes('CUST') && "
+                          "!window.sheetText.includes('Dec 14, 2026')")
+                    cdp('Emulation.setEmulatedMedia', media='print')
+                    printed = script("""
+                        const original = window.print;
+                        let verified = false;
+                        window.print = () => {
+                            const orders = el('handoffOrders');
+                            verified = !!el('handoffSheet').getClientRects().length &&
+                                !el('queue').getClientRects().length && !el('handoffCall').getClientRects().length &&
+                                orders.scrollHeight <= orders.clientHeight + 1;
+                        };
+                        try { el('handoffPrint').click(); }
+                        finally { window.print = original; }
+                        return verified && !document.body.classList.contains('print-handoff');
+                    """)
+                    cdp('Emulation.setEmulatedMedia', media='')
+                    assert printed, "Incomplete print view"
+                    click('#keepReady')
+                    check("el('ready').textContent === '186' && el('handoffPriority').innerText.includes('-$654.86') && "
+                          "el('handoffDecision').innerText.includes('0 back to waiting') && "
+                          "el('handoffOrders').innerText.includes('Now waiting vs. default priority · 19')")
+                if number == 10:
+                    check("el('line').value.startsWith('b78908ef') && el('simPart').textContent.includes('460 of 1,090')")
+            choose('reportPlan', '01')
+            check(stock + " && el('reportSummary').dataset.plan === '01' && !el('reportSummary').hidden")
+            click('#inspections summary')
+            script("el('units').value = 48")
+            click('#release button')
+            check("el('impact').innerText.includes('Custom · 48 eligible') && el('reportSummary').hidden && "
+                  "!el('reportPlan').value")
+            choose('reportPlan', '01')
+            check(stock + " && el('reportPlan').value === '01' && !el('reportSummary').hidden")
+            check("el('handoffOutcome').value === 'waiting' && el('handoffFollowUp').value === '2026-12-14'")
+            click('#handoff summary')
+            script("""
+                for (const id of ['08','10','03']) {
+                    el('reportPlan').value = id;
+                    el('reportPlan').dispatchEvent(new Event('change'));
+                }
+            """)
+            check("el('day').value === '2026-12-14' && el('ready').textContent === '139' && "
+                  "el('reportPlan').value === '03' && el('handoffOrders').textContent.includes('071ff5a0')")
+            choose('reportPlan', '01')
+            check(stock)
+            script("window.scrollTo(0,0)")
+            print("Chrome checked shift actions, delivery scenarios, draft isolation, handoff text and print layout.")
+            print("Chrome verified supplier filters and all ten Power BI decisions against the SCO sample.")
+
             view('humidity')
             check("document.querySelector('#issues a').getAttribute('href').startsWith('/api/SC/scdata/v1/issues/PACK-RH-')")
             if fixtures:
@@ -338,8 +518,10 @@ def run():
             check(stock)
             size(1440, 960)
             cdp("Network.setBlockedURLs", urls=["*/packing/plan?*scenario=*"])
-            click('[data-case=full]')
+            choose('reportPlan','06')
             check(stock + " && el('status').textContent.includes('Preview failed')")
+            check("el('reportPlan').value === '01' && !el('handoff').hidden && "
+                  "el('handoffGuard').textContent.includes('SAMPLE STOCK') && !el('handoffPriority').textContent")
             cdp("Network.setBlockedURLs", urls=["*/packing/plan?*protect=*"])
             change_day('2026-12-23')
             check("el('ready').textContent === '150'")
@@ -350,6 +532,12 @@ def run():
             check("el('ready').textContent === '150' && el('protection').hidden && !el('keepResult').textContent && "
                   "el('status').textContent.includes('Preview failed') && el('mode').textContent === 'Stock only'")
             cdp("Network.setBlockedURLs", urls=[])
+            change_day('2026-12-10')
+            click('#refresh')
+            check("!el('day').disabled && el('day').validity.rangeUnderflow && "
+                  "el('supplierLines').rows.length === 6 && el('mondayPriority').textContent.includes('440')")
+            change_day('2026-12-23')
+            check("el('ready').textContent === '150' && el('reportPlan').value === '07'")
             click('[data-case=full]')
             check("el('ready').textContent === '189' && !el('status').classList.contains('fail') && !el('status').textContent")
             click('#protectTitle')
@@ -358,6 +546,7 @@ def run():
             cdp("Network.setBlockedURLs", urls=["*/packing/plan?*"])
             change_day('2026-12-20')
             check("el('status').textContent.includes('Could not calculate') && el('planArea').hidden && "
+                  "el('handoff').hidden && el('reportSummary').hidden && "
                   "el('ready').textContent === '–' && !el('holds').textContent")
             cdp("Network.setBlockedURLs", urls=["*/packing/readings", "*/packing/alerts"])
             change_day('2026-12-14')

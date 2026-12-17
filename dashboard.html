@@ -94,6 +94,71 @@
           </details>
         </article>
       </div>
+      <article class="panel report" aria-label="Release impact">
+        <div class="report-row">
+          <div class="report-choice">
+            <label for="reportPlan">Release impact · 10 sample plans</label>
+            <select id="reportPlan" aria-describedby="reportHint">
+              <option value="" disabled>Outside the report plans</option>
+            </select>
+          </div>
+          <div id="reportSummary" aria-live="polite" hidden>
+            <dl id="planMetrics" class="report-metrics"></dl>
+            <p id="planFacts"></p>
+          </div>
+        </div>
+        <small id="reportHint">Compare with stock on the same ship date. Choosing a plan resets order protection.</small>
+      </article>
+      <details class="panel" id="handoff" hidden>
+        <summary>Shift handoff · Record a supplier call and share the next steps</summary>
+        <div id="handoffSheet">
+          <h2 id="handoffTitle"></h2>
+          <p id="handoffSource"></p>
+          <p id="handoffGuard"></p>
+          <p id="handoffStock"></p>
+          <div class="shift-tasks">
+            <div>
+              <h3>Buyer · Before promising stock</h3>
+              <p id="handoffLine"></p>
+              <div id="handoffCall" class="shift-edit">
+                <label for="handoffOutcome">Call outcome</label>
+                <select id="handoffOutcome" autocomplete="off">
+                  <option value="pending">Not contacted</option>
+                  <option value="waiting">Awaiting reply</option>
+                  <option value="expected">Supplier expects delivery</option>
+                  <option value="unavailable">Cannot supply</option>
+                </select>
+                <label for="handoffFollowUp">Next check (optional)</label>
+                <div class="shift-date">
+                  <input type="date" id="handoffFollowUp" max="9999-12-31" autocomplete="off">
+                  <span aria-hidden="true">Choose a date</span>
+                </div>
+                <button type="button" id="clearFollowUp" hidden>Clear check date</button>
+              </div>
+              <p id="handoffAction" role="status"></p>
+            </div>
+            <div>
+              <h3>Receiving &amp; QA · Before release</h3>
+              <p id="handoffReceipt"></p>
+              <p id="handoffExpiry"></p>
+            </div>
+            <div>
+              <h3>Dispatch lead · Before changing the pick list</h3>
+              <p id="handoffDecision"></p>
+              <p id="handoffPriority"></p>
+              <p id="handoffReview"></p>
+            </div>
+          </div>
+          <div id="handoffOrders"></div>
+        </div>
+        <div class="bar shift-edit">
+          <small>Call entries stay in this tab by ship date and shipment line. Reloading clears them. Download or print to keep a copy.</small>
+          <div>
+            <button type="button" class="primary" id="handoffDownload">Download text</button>
+            <button type="button" id="handoffPrint">Print handoff</button>
+          </div>
+        </div>
+      </details>
       <article class="panel queue" id="queue">
         <div class="bar">
           <h2>Order queue</h2>
@@ -168,6 +233,24 @@
   </section>
 
   <section data-view="suppliers" hidden aria-label="Suppliers">
+    <article class="panel report" aria-label="Supplier calls">
+      <div class="report-row">
+        <div class="report-choice">
+          <label for="supplierChoice">Supplier calls · 14 Dec 2026</label>
+          <select id="supplierChoice" disabled><option value="">All suppliers</option></select>
+        </div>
+        <dl id="supplierSummary" class="report-metrics" aria-live="polite"></dl>
+      </div>
+      <p id="mondayPriority" class="call-note"></p>
+      <small>Rates use all due POs and shipments for the selection. The table shows only open candy cane lines due by Monday. The first call stays fixed.</small>
+      <div class="scroll" tabindex="0" role="region" aria-label="Monday inbound lines">
+        <table>
+          <thead><tr><th>Action</th><th>Supplier</th><th>Promised</th><th>Shipment</th><th>Line</th><th>Packs</th><th>Load units</th><th>PO</th></tr></thead>
+          <tbody id="supplierLines"></tbody>
+        </table>
+      </div>
+      <p id="noLines" class="muted" role="status"></p>
+    </article>
     <article class="panel">
       <div class="bar"><h2>Supplier performance</h2><span class="kicker">Receipt history</span></div>
       <p id="call" role="status"></p>

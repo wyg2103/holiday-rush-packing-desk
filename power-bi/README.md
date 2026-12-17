@@ -8,6 +8,10 @@ This optional report uses the Packing Desk demo from this checkout. It reads the
 
 ## Open and refresh on your computer
 
+**Using a browser?** The SCO dashboard in this checkout also supports the two decisions. Open **Suppliers → Supplier calls** to select a supplier and check its open Monday lines. Open **Dispatch → Release impact** for the ten numbered choices below. Each choice recalculates the selected ship date, resets priority overrides and compares the result with stock on that day. Use **Back to waiting** to find displaced orders and **Shift handoff** to record follow-up actions. Custom quantities and protected orders outside the ten plans are labelled separately.
+
+The browser uses SCO's read-only endpoints. It does not load a Power BI file. The interactive Desktop project and the steps below are for Windows.
+
 1. **Start SCO.** Follow [Start from a clean clone](../README.md#start-from-a-clean-clone) in this checkout. Use the default port `52773` and the original sample. For this walkthrough, run SCO in Ubuntu on WSL 2 and [Power BI Desktop](https://learn.microsoft.com/en-us/power-bi/fundamentals/desktop-get-the-desktop) on the same Windows computer. Leave the demo running.
 2. **Start the read-only adapter.** In the installed repository root, run the following command in Bash. It uses Python 3.10+ and the standard library.
 

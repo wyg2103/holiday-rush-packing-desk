@@ -102,6 +102,63 @@ details[open]>summary {margin-bottom:10px}
 #inspectionRows>div {margin-top:6px}
 #inspectionRows button {padding:5px 8px; color:var(--ink); font-size:12px; margin:6px 6px 6px 0}
 #inspectionRows button[aria-pressed=true] {background:#ffd9a5}
+.report {padding-block:16px}
+.report-row {display:grid; grid-template-columns:minmax(210px,25%) minmax(0,1fr); align-items:start; gap:22px}
+.report-choice label {display:block; margin:0 0 6px; color:var(--pine)}
+.report-choice select {width:100%; font-size:14px}
+.report-metrics {display:grid; gap:10px; grid-template-columns:repeat(4,1fr) 1.25fr}
+.report-metrics dt {font-size:12px; color:var(--dim); font-weight:600}
+.report-metrics dd {font-size:20px; font-weight:650; color:var(--pine)}
+#planFacts,#reportHint {margin-top:8px; color:var(--dim); font-size:13px}
+#planFacts time {white-space:nowrap}
+#supplierChoice {font-size:13px}
+.report .call-note {border-left:3px solid var(--teal); background:var(--faint); padding:9px 12px; max-width:none}
+.report .scroll {margin-top:12px}
+.report td:first-child {min-width:76px}
+.report :is(td,th) {padding:10px; white-space:nowrap}
+@media (max-width:1000px) {
+  .report-row {grid-template-columns:minmax(0,1fr); gap:12px}
+  .report-choice select {max-width:min(100%,420px)}
+}
+@media (max-width:660px) {
+  .report-metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .report-metrics dd {font-size:18px}
+  .report-metrics>div:last-child {grid-column:span 2}
+}
+#handoff {padding-block:15px; overflow-wrap:anywhere}
+#handoff>summary {font-size:15px}
+#handoffSheet {font-size:14px}
+#handoffSheet p:not(:empty) {margin:6px 0}
+#handoffSource {font-size:13px; color:var(--dim)}
+#handoffGuard {color:var(--warm); font-weight:600}
+#handoffStock {font-weight:600}
+#handoffSheet h3 {font-size:14px; margin:0 0 7px; color:var(--pine)}
+.shift-tasks {display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr)); margin:14px 0}
+.shift-tasks>div {min-width:0; padding:14px; border-radius:9px; background:var(--faint)}
+#handoffCall {display:grid; gap:5px; margin:10px 0}
+#handoffCall :is(label,input,select) {font-size:13px; min-width:0}
+#handoffCall :is(input,select) {padding:6px 9px; width:100%}
+.shift-date {position:relative; min-width:0}
+.shift-date span {display:none; pointer-events:none}
+.shift-date input.empty:not(:focus) + span {display:block; position:absolute; inset:2px 32px 2px 2px; padding:5px 8px; background:white; color:var(--dim); font-size:13px}
+#handoffAction {color:var(--pine); font-weight:600}
+#handoffOrders:not(:empty) {max-height:230px; overflow:auto; margin:12px 0}
+#handoffOrders ul {margin:0 0 12px; padding-left:20px}
+#handoff>.bar {flex-wrap:wrap; border-top:1px solid var(--line); padding-top:12px}
+#handoff>.bar>div {display:flex; gap:8px; flex-wrap:wrap}
+@media print {
+  body.print-handoff>:not(main),body.print-handoff main>:not([data-view="dispatch"]),
+  body.print-handoff #planArea>:not(#handoff),body.print-handoff #handoff>summary,
+  body.print-handoff .shift-edit {display:none!important}
+  body.print-handoff main {width:100%}
+  body.print-handoff #handoff {border:0; margin:0; padding:0; box-shadow:none}
+  body.print-handoff #handoffSheet {font-size:10pt}
+  body.print-handoff .shift-tasks {display:block}
+  body.print-handoff .shift-tasks>div {padding:8pt 0; border-top:1px solid; break-inside:avoid}
+  body.print-handoff #handoffOrders {max-height:none; overflow:visible}
+  body.print-handoff #handoffOrders li {break-inside:avoid}
+  body.print-handoff #handoffSheet :is(h2,h3) {break-after:avoid}
+}
 .switch {padding:3px; background:var(--faint); border-radius:8px; gap:3px}
 .switch button {background:transparent; border:0; color:var(--dim); padding:6px 12px; font-size:13px}
 .switch button[aria-pressed=true] {color:var(--pine); background:white; box-shadow:0 1px 4px #123c2e25}

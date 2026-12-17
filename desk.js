@@ -71,6 +71,88 @@ const pageSize = 8;
 
 const inboundLines = m => [...m.inbound, ...m.alternatives];
 
+// Match the report's single-choice slicer. Only the selected plan is requested from SCO.
+const monday = '2026-12-14';
+const reportPlans = [
+  [monday, 'stock', 'Stock only'],
+  [monday, 'pending', 'Hold all'],
+  [monday, 'partial', 'Release 49'],
+  [monday, 'bridge', 'Release 50'],
+  [monday, 'short', '50, one short dated'],
+  [monday, 'full', 'Release 440'],
+  ['2026-12-23', 'stock', 'Stock only'],
+  ['2026-12-23', 'full', 'Release 440'],
+  ['2026-12-29', 'stock', 'Stock only'],
+  ['2026-12-29', 'line:b78908ef-5515-4f50-949d-a0eedda86a21-10:460', 'Release 460 cookies']
+].map(([day, key, label], i) => ({day, key, label, id:String(i + 1).padStart(2, '0')}));
+for (const p of reportPlans) {
+  el('reportPlan').add(new Option(p.id + ' · ' + p.day.slice(-2) + ' Dec · ' + p.label, p.id));
+}
+
+function metric(label, value, display=fmt(value), id) {
+  const block = node('div');
+  const number = node('data', display);
+  number.value = value;
+  if (id) number.id = id;
+  const dd = node('dd');
+  dd.append(number);
+  block.append(node('dt',label), dd);
+  return block;
+}
+
+function renderReportPlan(plan) {
+  const choice = !plan.protection && reportPlans.find(p => p.day === plan.day && p.key === plan.scenario);
+  const part = plan.materials.find(m => m.item === (plan.day === '2026-12-29' ? 'PART003' : 'PART001'));
+  const summary = el('reportSummary');
+  summary.hidden = !choice || !part;
+  el('reportPlan').value = summary.dataset.plan = summary.hidden ? '' : choice.id;
+  if (summary.hidden) return;
+  const delta = plan.changes;
+  const net = delta?.netReadyCents ?? 0;
+  const receipt = plan.cases[plan.scenario];
+  el('planMetrics').replaceChildren(
+    metric('Ready',plan.ready,fmt(plan.ready),'factReady'),
+    metric('Waiting',plan.waiting,fmt(plan.waiting),'factWaiting'),
+    metric('Newly ready',delta?.newlyReady ?? 0,undefined,'factJoined'),
+    metric('Back to waiting',delta?.backToWaiting ?? 0,undefined,'factDropped'),
+    metric('Ready value change',net,(net > 0 ? '+' : '') + money(net),'factCents'));
+  const facts = el('planFacts');
+  facts.replaceChildren(part.name + ' · ' + part.item + ' · ' + fmt(part.demand) + ' needed · ' +
+    fmt(part.available) + ' on hand');
+  for (const [key,value,label] of [['Released',part.added,'eligible from receipt'],
+      ['Held',receipt?.held ?? 0,'held'], ['Short',receipt?.short ?? 0,'short dated']]) {
+    const quantity = node('data', fmt(value));
+    quantity.id = 'fact' + key;
+    quantity.value = value;
+    facts.append(' · ', quantity, ' ' + label);
+  }
+  facts.append(' · Gap ' + fmt(part.gap) + ' · First eligible expiry ', node('time',plan.firstExpiry));
+}
+
+function applyReportPlan(choice) {
+  const key = choice.key;
+  const line = key.startsWith('line:') ? key.split(':')[1] : baseline.cases[key]?.line;
+  const select = el('line');
+  if (key === 'stock') populateLines(baseline);
+  else if (line && [...select.options].some(option => option.value === line)) {
+    selectedLine = select.value = line;
+  } else {
+    renderPlan(baseline);
+    el('status').className = 'fail';
+    text('status','The report line is unavailable. Showing stock only.');
+    return;
+  }
+  return preview(key);
+}
+
+el('reportPlan').addEventListener('change', () => {
+  const choice = reportPlans.find(p => p.id === el('reportPlan').value);
+  if (!choice) return;
+  if (baseline?.day === choice.day) return applyReportPlan(choice);
+  el('day').value = choice.day;
+  return loadDay(null, choice);
+});
+
 function inboundEvidence(shipments) {
   const list = node('div');
   for (const r of shipments) {
@@ -484,6 +566,126 @@ el('keepSelected').addEventListener('click', () => {
   preview(current.scenario,ids.join(','));
 });
 
+// Keep call outcomes separate from inventory, simulated receipts and server state.
+const shiftCalls = new Map();
+
+function renderHandoff(plan) {
+  const receipt = plan.cases[plan.scenario];
+  const lineId = receipt ? receipt.line : selectedLine;
+  const gaps = baseline.materials.filter(m => m.gap);
+  const line = gaps.flatMap(inboundLines).find(r => r.line === lineId);
+  const source = el('snapshot').textContent;
+  const formatGaps = rows => rows.map(m => fmt(m.gap) + ' × ' + m.name).join(', ');
+  text('handoffTitle', 'Shift handoff · Ship date ' + dayLabel(plan.day));
+  text('handoffSource', source);
+  text('handoffGuard', (receipt ? 'SIMULATION' : 'SAMPLE STOCK') +
+    ' · For review only. No stock reserved. This sheet does not authorize shipment.');
+  text('handoffStock', 'Stock alone · ' + fmt(baseline.ready) + ' of ' + fmt(baseline.total) + ' ready · ' +
+    fmt(baseline.waiting) + ' waiting (' + money(baseline.waitingCents) + '). ' +
+    (gaps.length ? 'Short by ' + formatGaps(gaps) + '.' : plan.total ? 'No material gap.' : 'No orders due.'));
+
+  const outcome = el('handoffOutcome'), followUp = el('handoffFollowUp');
+  const key = line && JSON.stringify([source, plan.day, line.line]);
+  const entry = shiftCalls.get(key);
+  el('handoffCall').hidden = !line;
+  outcome.value = entry?.outcome || 'pending';
+  followUp.value = entry?.date || '';
+  let incomplete = entry?.incomplete ?? false;
+  text('handoffLine', line ? 'Selected line · ' + line.name + ' · PO ' + line.po.slice(0,8) +
+    ' · shipment ' + line.shipment.slice(0,8) + ' · line ' + line.line.split('-').at(-1) + '. ' +
+    fmt(line.units) + ' × ' + plan.products[line.item] + ' of ' + fmt(line.shipmentUnits) +
+    ' units on the shipment. Promised ' + dayLabel(line.committed) + '.' :
+    gaps.length ? 'No line selected. Check sourcing options for the stock gaps.' : 'No supplier call needed for this plan.');
+
+  function updateCall() {
+    const valid = !incomplete && followUp.validity.valid;
+    followUp.classList.toggle('empty',valid && !followUp.value);
+    el('clearFollowUp').hidden = valid && !followUp.value;
+    el('handoffDownload').disabled = el('handoffPrint').disabled = !valid;
+    if (!line) return text('handoffAction','');
+    if (!valid) return text('handoffAction','Complete the next check date or clear it before sharing.');
+    const date = followUp.value;
+    const next = {
+      pending:'Confirm quantity and arrival time.',
+      waiting:'Follow up before committing to a customer.',
+      expected:'Verify the receipt at the dock before counting units.',
+      unavailable:'Escalate the gap and check alternatives. Exclude this line from commitments.'
+    }[outcome.value];
+    text('handoffAction', 'Call draft · ' + outcome.selectedOptions[0].textContent + '. ' +
+      (date ? 'Next check ' + dayLabel(date) + '. ' : '') + next +
+      (date > plan.day ? ' The check falls after dispatch. Escalate now.' : ''));
+  }
+  function recordCall(event) {
+    if (event.target !== outcome) incomplete = !followUp.validity.valid;
+    if (key) shiftCalls.set(key, {outcome:outcome.value, date:incomplete ? '' : followUp.value, incomplete});
+    updateCall();
+  }
+  outcome.onchange = followUp.oninput = followUp.onchange = recordCall;
+  el('clearFollowUp').onclick = event => { followUp.value = ''; recordCall(event); };
+  updateCall();
+
+  text('handoffReceipt', receipt ? 'Assumed inspection · ' + fmt(receipt.released) + ' eligible · ' +
+    fmt(receipt.held) + ' held by QA · ' + fmt(receipt.short) + ' short dated. ' +
+    'Confirm actual receipt and lot labels before release.' : plan.total ?
+    'Check the actual receipt and QA clearance before adding inbound units.' : 'No picks to check.');
+  const lastDay = plan.orders.filter(o => o.picks.some(p => !p.simulated && p.expires === plan.firstExpiry));
+  text('handoffExpiry', plan.total ? 'Use lots expiring on or after ' + dayLabel(plan.firstExpiry) +
+    ' (at least 22 days left). ' + (lastDay.length ? fmt(lastDay.length) +
+    (lastDay.length === 1 ? ' order uses' : ' orders use') +
+    ' physical stock at this limit. Recheck if dispatch slips.' : 'Hold shorter dates.') : '');
+
+  const c = plan.changes, priority = plan.protection;
+  const remaining = plan.materials.filter(m => m.gap);
+  text('handoffDecision', c ? 'Preview vs. stock · ' + fmt(plan.ready) + ' ready · ' + fmt(plan.waiting) +
+    ' waiting (' + money(plan.waitingCents) + '). ' + fmt(c.newlyReady) +
+    ' newly ready · ' + fmt(c.backToWaiting) + ' back to waiting · ' + money(c.netReadyCents) +
+    ' change in ready order value. ' + (remaining.length ? 'Still short by ' + formatGaps(remaining) + '.' :
+    'Confirm all releases before packing.') : plan.total ?
+    'Check unshipped balances against the current picking list.' : 'Select a later date to review orders.');
+  text('handoffPriority', priority ? 'Same receipt vs. default priority · ' + fmt(priority.protectedOrders.length) +
+    ' protected · ' + fmt(priority.defaultReady) + ' → ' + fmt(plan.ready) + ' ready · ' +
+    money(plan.readyCents - priority.defaultReadyCents) + ' change in ready order value.' : '');
+  const waiting = plan.orders.filter(o => Object.keys(o.missing).length);
+  const displaced = waiting.filter(o => o.previousMissing);
+  text('handoffReview', displaced.length || priority?.movedOut.length ?
+    'Check earlier commitments and confirm any delays before switching.' :
+    waiting.length ? 'Review the waiting queue before setting delivery dates.' : '');
+
+  const orders = el('handoffOrders');
+  orders.replaceChildren();
+  function list(label, rows) {
+    if (!rows.length) return;
+    orders.append(node('h3', label + ' · ' + rows.length));
+    const ul = node('ul');
+    for (const row of rows) {
+      ul.append(node('li', row.order.slice(0,8) + ' · ship by ' + dayLabel(row.due) + ' · ' + money(row.valueCents)));
+    }
+    orders.append(ul);
+  }
+  list('Back to waiting vs. stock', displaced);
+  if (priority) {
+    const byId = new Map(plan.orders.map(o => [o.order,o]));
+    list('Now waiting vs. default priority', priority.movedOut.map(id => byId.get(id)));
+    list('Now ready vs. default priority', priority.movedIn.map(id => byId.get(id)));
+  }
+  if (!priority && !displaced.length) list('First due in the waiting queue', waiting.slice(0,3));
+  el('handoff').hidden = false;
+}
+
+el('handoffDownload').addEventListener('click', () => {
+  const lines = [...el('handoffSheet').querySelectorAll('h2,h3,p,li')].map(row => row.textContent).filter(Boolean);
+  const link = node('a');
+  link.href = URL.createObjectURL(new Blob([lines.join('\r\n') + '\r\n'], {type:'text/plain;charset=utf-8'}));
+  link.download = 'shift-handoff-' + current.day + '.txt';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+el('handoffPrint').addEventListener('click', () => {
+  document.body.classList.add('print-handoff');
+  try { window.print(); }
+  finally { document.body.classList.remove('print-handoff'); }
+});
+
 function renderPlan(plan, selection='') {
   current = plan;
   text('total', fmt(plan.total));
@@ -493,8 +695,10 @@ function renderPlan(plan, selection='') {
   renderReadiness();
   renderDecision(plan);
   renderSimulator(plan);
+  renderReportPlan(plan);
   renderMaterials(plan);
   renderProtection(plan, selection);
+  renderHandoff(plan);
   filter = plan.waiting ? 'waiting' : 'ready';
   page = 0;
   el('search').value = '';
@@ -513,7 +717,7 @@ async function preview(key, protect='') {
   text('status','');
   text('impact','Calculating an inspection scenario…');
   renderReadiness();
-  for (const id of ['queue','gaps','inspections']) el(id).hidden = true;
+  for (const id of ['queue','gaps','inspections','reportSummary','handoff']) el(id).hidden = true;
   document.querySelector('.action').style.visibility = 'hidden';
   try {
     const params = new URLSearchParams({shipDate:base.day,scenario:key});
@@ -634,9 +838,70 @@ function renderInventory(brief, plan) {
 }
 
 
+let mondayPart, supplierTotals;
+function renderSupplierReport() {
+  const id = el('supplierChoice').value;
+  const rows = supplierTotals.filter(s => !id || s.code === id);
+  const sum = fn => rows.reduce((total, s) => total + fn(s), 0);
+  function rate(label, kept, due) {
+    const display = due ? (100 * kept / due).toFixed(1) + '%' : 'No due items';
+    const block = metric(label, kept + '/' + due, display);
+    block.append(node('small',fmt(kept) + ' of ' + fmt(due)));
+    return block;
+  }
+  const kept = sum(s => s.commitments.onTime);
+  const promises = sum(s => s.commitments.due);
+  el('supplierSummary').replaceChildren(
+    rate('POs on time',sum(s => s.onTime),sum(s => s.due)),
+    rate('Shipments on time',kept,promises),
+    metric('Split POs',sum(s => s.split)),
+    metric('Incomplete POs',sum(s => s.openOrders)),
+    metric('Missed promises',promises - kept));
+  const body = el('supplierLines');
+  body.replaceChildren();
+  const lines = mondayPart ? inboundLines(mondayPart) : [];
+  const first = lines.find(r => r.overdue);
+  text('mondayPriority',first ? 'First call · ' + first.name + ' · Confirm ' + fmt(mondayPart.gap) +
+    ' of ' + fmt(first.units) + ' packs on shipment ' + first.shipment.slice(0,8) + ' before release.' :
+    mondayPart === undefined ? 'Checking Monday’s inbound lines…' :
+    mondayPart ? 'No overdue candy cane line at the snapshot.' : 'Monday’s lines are unavailable. Refresh to retry.');
+  for (const r of lines.filter(r => !id || r.supplier === id)) {
+    tableRow(body,[node('span',r.overdue ? 'Call' : 'Check',r.overdue ? 'badge' : 'muted'),
+      r.name,r.committed,r.shipment.slice(0,8),r.line.split('-').pop(),fmt(r.units),
+      fmt(r.shipmentUnits),r.po.slice(0,8)]);
+  }
+  el('noLines').hidden = !mondayPart || !!body.rows.length;
+  text('noLines','No open Monday candy cane lines for this selection. Try another supplier.');
+}
+
+async function rememberMonday(stock) {
+  // The call list is tied to Monday even if the selected ship date changes while it loads.
+  const refresh = loadVersion;
+  const plan = await stock.catch(() => null);
+  if (refresh !== loadVersion) return;
+  if (plan?.day === monday && plan.scenario === 'stock') {
+    mondayPart = plan.materials.find(m => m.item === 'PART001') ?? null;
+  } else if (!mondayPart) mondayPart = null;
+  renderSupplierReport();
+}
+
+el('supplierChoice').addEventListener('change',renderSupplierReport);
+el('trackRecord').addEventListener('click', () => {
+  const supplier = nextLines(current)[0]?.supplier;
+  if (supplierTotals?.some(s => s.code === supplier)) {
+    el('supplierChoice').value = supplier;
+    renderSupplierReport();
+  }
+});
+
 let supplierVersion = 0;
 async function showSuppliers(suppliers) {
   const version = ++supplierVersion;
+  supplierTotals = suppliers;
+  const choice = el('supplierChoice');
+  for (const row of suppliers) choice.add(new Option(row.name,row.code));
+  choice.disabled = !suppliers.length;
+  renderSupplierReport();
   text('call','Reading six native Business KPIs…');
   el('supplierRows').replaceChildren();
   const ranked = await Promise.all(suppliers.map(async s => {
@@ -973,6 +1238,7 @@ function resetPlan() {
   ++planVersion;
   ++pickVersion;
   current = baseline = selectedLine = null;
+  el('handoff').hidden = el('reportSummary').hidden = true;
   el('labelChecks').replaceChildren();
   el('planArea').hidden = true;
   el('inspections').open = el('evidence').open = false;
@@ -982,7 +1248,7 @@ function resetPlan() {
   for (const id of ['basketCount','readyNote','holdMetric','hold','cutoff','lot']) text(id,'');
 }
 
-async function loadDay(initial) {
+async function loadDay(initial, choice) {
   resetPlan();
   const version = planVersion;
   const date = el('day');
@@ -997,14 +1263,15 @@ async function loadDay(initial) {
   text('status','Checking orders and shelf life…');
   pick();
   try {
-    const [brief,plan] = await Promise.all([
-      initial?.shipDate === day ? initial : read('brief?shipDate=' + day), read('plan?shipDate=' + day)
-    ]);
+    const stock = read('plan?shipDate=' + day);
+    if (day === monday) rememberMonday(stock);
+    const [brief,plan] = await Promise.all([initial?.shipDate === day ? initial : read('brief?shipDate=' + day), stock]);
     if (version !== planVersion) return;
     if (brief.shipDate !== day || plan.day !== day || plan.scenario !== 'stock') throw Error('Mismatched dates');
     baseline = plan;
     populateLines(plan);
     renderInventory(brief,plan);
+    if (choice) return applyReportPlan(choice);
     renderPlan(plan);
     text('status','');
   } catch (err) {
@@ -1020,6 +1287,14 @@ async function load() {
   const version = ++loadVersion;
   ++supplierVersion;
   supplierStats = null;
+  supplierTotals = [];
+  mondayPart = undefined;
+  el('supplierChoice').replaceChildren(new Option('All suppliers',''));
+  el('supplierChoice').disabled = true;
+  el('supplierLines').replaceChildren();
+  el('supplierSummary').replaceChildren();
+  el('noLines').hidden = true;
+  text('mondayPriority','Checking Monday’s inbound lines…');
   resetPlan();
   el('day').disabled = true;
   el('status').className = 'busy';
@@ -1039,10 +1314,12 @@ async function load() {
     for (const [id,name] of Object.entries(brief.items).sort()) el('item').add(new Option(name + ' · ' + id,id));
     el('item').value = item;
     showSuppliers(brief.suppliers);
+    if (el('day').value !== monday) rememberMonday(read('plan?shipDate=' + monday));
     await loadDay(brief);
   } catch (err) {
     if (version !== loadVersion) return;
     text('call','History unavailable.');
+    text('mondayPriority','Supplier calls unavailable. Refresh to retry.');
     text('snapshot','Snapshot unavailable');
     text('lot','Refresh the warehouse before choosing a lot.');
     el('status').className = 'fail';

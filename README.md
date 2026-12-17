@@ -10,7 +10,9 @@
 
 ![Dispatch plan showing the Monday stock shortfall and the receipt simulator](docs/dispatch.png)
 
-**Power BI preview** · [Which supplier should Sam call?](docs/bi-supplier.png) · [Which orders change after inspection?](docs/bi-release.png) · [Open the interactive report on Windows](power-bi/README.md). The SCO dashboard runs independently.
+**Try the two report decisions in a browser.** In **Suppliers**, compare Prairie Crunch with Cocoa Ridge. In **Dispatch → Release impact**, switch between plans **03**, **04** and **05**. Open **Shift handoff** to pass the exceptions to the next shift. The browser uses the SCO APIs directly. It needs no Power BI account or desktop software.
+
+**Power BI** · [Supplier preview](docs/bi-supplier.png) · [Release preview](docs/bi-release.png) · [Open the interactive report on Windows](power-bi/README.md). The separate Power BI project connects to the same sample through a local read-only adapter.
 
 ## Start from a clean clone
 
@@ -58,6 +60,18 @@ The inventory and receipt snapshot is **Friday, 11 December 2026**. The plan loo
 | +440 | 0 | 0 | 440 | 140 | 0 |
 
 The [13 original inspection rows](receiving-scenarios.csv) describe five alternative outcomes for **one line** of shipment `d9882c88-e199-4d8b-a7c6-42243814230c`. Its other lines carry 370 units of PART002 and 60 of PART015. Lot IDs, inspection outcomes, quantities per lot and expiry dates are synthetic. The importer checks the totals against the shipment line. The desk marks every preview and its simulated picks. Cases replace one another. They cannot change the actual lot, native snapshot or stored quantities.
+
+## Hand over a shift
+
+Try this exercise with the contest snapshot. The buyer records a call, receiving checks the goods and the dispatch lead decides whether to change the pick list. No action here contacts a supplier, reserves stock, posts a receipt or authorizes shipment.
+
+1. **Buyer.** On 14 December open **Suppliers**. Prairie Crunch has the lowest historical PO rate (55.8%). Select Cocoa Ridge (85.2%) to find the overdue 440 packs on shipment `d9882c88`, line 30. The immediate gap is 50. In **Dispatch**, check the selected line and open **Shift handoff**. Choose **Awaiting reply** and set a next check. A date after dispatch triggers an escalation. **Cannot supply** prompts the buyer to check alternatives. It leaves the stock plan unchanged.
+2. **Receiving and QA.** Choose **Release impact** plan **04** and then **05**. One pack expires a day too early, leaving order `071ff5a0` waiting. Verify actual receipt, lot labels and QA approval in the warehouse system. A supplier's ETA is insufficient.
+3. **Dispatch lead.** Choose **08**, then **Keep 33735183** under **Review 16 displaced orders**. The sheet distinguishes the 15 original orders still displaced from the two orders that lose their place compared with default priority on the same receipt. Review the earlier due dates before changing any promise. **Download text** or **Print handoff** captures the selected line and plan, independently of the queue search and pagination.
+
+Call drafts live in this page only, separately for each ship date and shipment line. Switching back restores that draft. Reloading the page clears it. A download is a local copy, not a shared task record. Use the warehouse's own approval process for real actions.
+
+**Proposed pilot.** In an isolated test environment, have a buyer and a dispatch lead independently review the same shift using the existing process and the desk. Time each decision and compare the call target, short-dated lots, displaced orders and unacknowledged commitments. Reconcile differences against actual receipts and QA records before any operational trial. This walkthrough uses sample data. No customer deployment or measured time savings are claimed.
 
 ## When the first call falls through
 
@@ -234,7 +248,7 @@ The application and original QA scenarios are [MIT licensed](LICENSE). The [star
 | Bonus Title | Proof | Added |
 | --- | --- | :---: |
 | Build Your Own Dataset | [Original QA lots](receiving-scenarios.csv) are [matched to line 30 of the official sample shipment](prepare.py) and drive the [five independently checked outcomes](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-plan.py). Select **+49**, **+50** and **Test short date** to reproduce the change. | + |
-| Business Intelligence Visualization | [Refresh the interactive report](power-bi/README.md) via the [read-only SCO adapter](power-bi/serve_sco.py). Find [Cocoa Ridge line 30](docs/bi-supplier.png), then see why [plan 08](docs/bi-release.png) sends 16 orders back to waiting. [Verify all ten plans](power-bi/verify_report.py). | + |
+| Business Intelligence Visualization | [Refresh Power BI Desktop](power-bi/README.md) via the [read-only SCO adapter](power-bi/serve_sco.py). Find [Cocoa Ridge line 30](docs/bi-supplier.png), then see why [plan 08](docs/bi-release.png) sends 16 orders back to waiting. [Check all ten plans](power-bi/verify_report.py) or compare the decisions in the browser under Suppliers and Dispatch. | + |
 | Embedded Python | [Packing.API.Dispatch and Seed](Packing.API.cls) run [inventory queries](desk.py) and [order allocation](planning.py) inside IRIS. Compare [the stock plan](http://127.0.0.1:52773/packing/plan) with [the 50-unit preview](http://127.0.0.1:52773/packing/plan?scenario=bridge). | + |
 | Docker Container Usage | [Compose](compose.yaml) and [the installer](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/install.sh) start SCO and the gateway. Follow the clean-clone steps above, then [check the Shortbread Tin pick](http://127.0.0.1:52773/packing/#inventory). | + |
 | IPM Package Deployment | [Install and verify the interface summary](https://github.com/wyg2103/holiday-rush-packing-desk#ipm-installation-for-the-interface-summary) with `zpm "install holiday-rush-packing-desk 1.4.0"`. The [manifest](module.xml) packages the same [SCO query](src/cls/HolidayRush/Interfaces.cls) the dashboard uses. Run `bash verify-ipm.sh` from a clone to test the archive independently. | + |
