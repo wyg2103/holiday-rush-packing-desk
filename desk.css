@@ -178,6 +178,16 @@ td:first-child {min-width:184px}
 #pollChart .scale {margin:0; background:var(--faint)}
 #pollChart i {background:#c65b34}
 #pollChart strong {text-align:right; min-width:30px}
+#pollDetails {font-size:14px; margin-top:14px}
+#pollDetails:empty {display:none}
+#pollDetails p+p {margin-top:5px}
+#pollHistory {border-top:1px solid var(--line); margin-top:16px; padding-top:12px}
+#pollLog {max-height:250px; position:relative; overflow-anchor:none}
+#pollLog table {table-layout:fixed}
+#pollLog :is(th,td) {min-width:0; padding:7px 8px; overflow-wrap:anywhere}
+#pollLog th {position:sticky; top:0}
+#pollLog strong {color:var(--teal)}
+#pollLog .warning {color:var(--warm)}
 #traffic {margin:18px 0; align-items:start; overflow-wrap:anywhere}
 #traffic>div {min-width:0}
 #traffic h3 {margin:6px 0 12px; font-size:18px; letter-spacing:-.02em}

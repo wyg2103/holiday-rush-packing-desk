@@ -177,17 +177,35 @@ def check_poll_errors():
     assert before["attempts"] == 0 and before["stale"] and before["receipt"] is None
     commands = ["tstart"]
     for cause in ("network", "provider", "invalid", "network", "store"):
-        commands.append(f'do ##class(Packing.WeatherService).Record("{cause}","")')
+        trace = '{"tries":[429,503,503]}' if cause == "provider" else "{}"
+        commands.append(f'set trace={trace} do ##class(Packing.WeatherService).Record("{cause}","",trace.%ToJSON())')
     commands.extend([
         'set q=##class(%DynamicObject).%FromJSON(##class(Packing.API).Dispatch("readings","",""))',
         'write !,"POLL_TEST|",q.collector.%ToJSON(),!',
+        'set saved={"time":"2026-12-11T12:00","rh":72,"source":"Open-Meteo","issue":null}',
+        'set trace={"tries":[502,"ok"]}',
+        'do ##class(Packing.WeatherService).Record("success",saved.%ToJSON(),trace.%ToJSON())',
+        'set q=##class(%DynamicObject).%FromJSON(##class(Packing.API).Dispatch("readings","",""))',
+        'write !,"RECOVERY|",q.collector.%ToJSON(),!',
+        'for i=1:1:96 do ##class(Packing.WeatherService).Record("success",saved.%ToJSON(),trace.%ToJSON())',
+        'set q=##class(%DynamicObject).%FromJSON(##class(Packing.API).Dispatch("readings","",""))',
+        'write !,"HISTORY|",q.collector.history.%Size(),"|",q.collector.attempts,!',
+        'set q=##class(%DynamicObject).%FromJSON(##class(Packing.API).Dispatch("brief","",^PackingDesk("day")))',
+        'write !,"BRIEF|",q.collector.%IsDefined("history"),"|",q.collector.attempts,!',
         "trollback"
     ])
-    summary, = [json.loads(row.partition("|")[2]) for row in session("\n".join(commands))
-                if row.startswith("POLL_TEST|")]
+    lines = session("\n".join(commands))
+    summary, = [json.loads(row.partition("|")[2]) for row in lines if row.startswith("POLL_TEST|")]
     assert summary["errors"] == dict(network=2, provider=1, invalid=1, store=1)
     assert summary["outcome"] == summary["reason"] == "store" and summary["lastFailure"]
     assert summary["attempts"] == summary["failed"] == 5 and not summary["successes"]
+    assert summary["lastHttpStatus"] == 503 and summary["history"][1]["tries"] == [429, 503, 503]
+    recovered, = [json.loads(row.partition("|")[2]) for row in lines if row.startswith("RECOVERY|")]
+    assert recovered["retryPolls"] == 2 and recovered["retrySuccesses"] == 1
+    assert recovered["attempts"] == 6 and recovered["successes"] == 1 and recovered["failureStreak"] == 0
+    assert recovered["lastRecovery"] == dict(failedAt=summary["history"][0]["at"], failures=5,
+                                             recoveredAt=recovered["lastSuccess"])
+    assert "HISTORY|96|102" in lines and "BRIEF|0|102" in lines
     assert request("/packing/readings")["collector"] == before
     print("Automatic error counters and separate manual/replay traffic verified with a rolled-back SC transaction.")
 
@@ -279,6 +297,10 @@ def check_collector(deferred):
     saved = json.loads(receipt())
     assert c["receipt"] == saved and c["successes"] > 0 and c["failed"] == sum(c["errors"].values())
     assert c["attempts"] == c["successes"] + c["failed"]
+    assert 1 <= len(c["history"]) <= 96 and c["history"][-1]["at"] == c["lastSuccess"]
+    assert c["history"][-1]["tries"][-1] == "ok" and c["history"][-1]["outcome"] == "success"
+    assert c["retrySuccesses"] <= c["retryPolls"] <= c["attempts"]
+    assert "history" not in request("/packing/brief")["collector"]
     summary = request("/packing/interfaces")
     assert summary["limit"] == 1000 and 0 < sum(t["requests"] for t in summary["targets"]) <= 1000
     assert any(t["name"] == "Packing.WeatherOperation" for t in summary["targets"])

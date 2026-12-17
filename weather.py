@@ -1,7 +1,10 @@
 """Ingest a reproducible fixture or a live Open-Meteo reading at the SCO warehouse."""
 import argparse
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 import json
+import math
+import random
 import time
 import urllib.error
 import urllib.parse
@@ -10,12 +13,16 @@ import urllib.request
 
 from client import request
 
+TRANSIENT_HTTP = {408, 429, 500, 502, 503, 504}
+REQUEST_TIMEOUT = 20
+POLL_BUDGET = 85
+
 
 def fetch_current(warehouse):
     params = urllib.parse.urlencode(dict(latitude=warehouse["lat"], longitude=warehouse["lon"],
                                          current="relative_humidity_2m", timezone="GMT"))
     url = "https://api.open-meteo.com/v1/forecast?" + params
-    with urllib.request.urlopen(url, timeout=20) as response:
+    with urllib.request.urlopen(url, timeout=REQUEST_TIMEOUT) as response:
         observation = json.load(response)
     if not isinstance(observation, dict):
         raise ValueError("Expected a weather object")
@@ -23,22 +30,68 @@ def fetch_current(warehouse):
     return observation
 
 
-def automatic_input(warehouse):
-    """Return a bounded message or a stable failure category to the SCO service."""
-    for attempt in range(2):
+def retry_at(header, now):
+    """Convert either Retry-After format to UTC without retaining raw headers."""
+    value = (header or "").strip()
+    if not value:
+        return None
+    try:
+        if value.isascii() and value.isdigit():
+            return now + timedelta(seconds=int(value))
+        stamp = parsedate_to_datetime(value)
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        return stamp.astimezone(timezone.utc)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def automatic_input(warehouse, trace=None):
+    """Fetch one observation. Only the scheduled worker retries, never the write."""
+    if trace is None:
+        trace = {}
+    tries = trace["tries"] = []
+    deadline = time.monotonic() + POLL_BUDGET
+    for attempt in range(3):
         try:
             body = json.dumps(fetch_current(warehouse), allow_nan=False)
-            return body if len(body) <= 8192 else "invalid"
+            if len(body) > 8192:
+                tries.append("invalid")
+                return "invalid"
+            tries.append("ok")
+            return body
         except urllib.error.HTTPError as exc:
-            exc.close()
-            return "provider"
+            with exc:
+                status = exc.code
+                tries.append(status)
+                if status not in TRANSIENT_HTTP:
+                    return "provider"
+                now = datetime.now(timezone.utc)
+                resume = retry_at((exc.headers or {}).get("Retry-After"), now)
+            delay = (5 if status == 429 else 2) * 3**attempt + random.uniform(0, 1)
+            if resume and resume > now:
+                delay = max(delay, math.ceil((resume - now).total_seconds()))
+            if attempt == 2 or time.monotonic() + delay + REQUEST_TIMEOUT > deadline:
+                if resume and resume > now:
+                    trace["retryNotBefore"] = resume.isoformat()
+                return "provider"
         except (OSError, HTTPException):
-            if attempt:
+            tries.append("network")
+            if attempt or time.monotonic() + 2 + REQUEST_TIMEOUT > deadline:
                 return "network"
-            # DNS can still be coming up after the first container restart.
-            time.sleep(2)
+            delay = 2
         except (ValueError, TypeError, RecursionError):
+            tries.append("invalid")
             return "invalid"
+        time.sleep(delay)
+
+
+def scheduled_input(warehouse, not_before):
+    """Keep a long provider cooldown across service calls and restarts."""
+    trace = {}
+    if not_before and datetime.now(timezone.utc) < datetime.fromisoformat(not_before):
+        return {"body": "deferred", "trace": trace}
+    return {"body": automatic_input(warehouse, trace), "trace": trace}
 
 
 def ingest(replay):

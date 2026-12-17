@@ -112,16 +112,22 @@ The protected group is a hypothetical selection. The snapshot does not establish
 
 ### Automatic collection and repeated errors
 
-[Community Idea DPI-I-772](https://ideas.intersystems.com/ideas/DPI-I-772) asks for repeated integration errors grouped by cause. Open **Humidity → Automatic collection**. The [SCO service](Packing.WeatherService.cls) records one outcome per completed scheduled attempt. The [summary](desk.py) counts successes and failures, shows the failure rate across all attempts and breaks down the failed attempts in a [bar chart](desk.js). The last automatic observation, last success and last error are separate. A connection failure gets one retry after two seconds within the same poll. HTTP rejections and invalid data are counted immediately. Manual live posts and replays cannot restore the automatic status.
+[Community Idea DPI-I-772](https://ideas.intersystems.com/ideas/DPI-I-772) asks for repeated integration errors grouped by cause. Open **Humidity → Automatic collection**. The [SCO service](Packing.WeatherService.cls) counts each completed automatic poll once. The [summary](desk.py) reports the failure rate and [breaks down failures by cause](desk.js). Manual readings and demo replays never clear an automatic failure.
+
+Expand **Recent automatic polls** to compare up to 96 completed polls, newest first. A retry can save a poll before it fails. **Last recovery** shows the first successful poll after one or more failed polls. A successful fetch can still return an old observation. If the reading is stale, verify conditions indoors before releasing stock.
+
+The [weather client](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/weather.py) retries only the download. A first connection error gets a second try after two seconds. HTTP 408, 429, 500, 502, 503 and 504 can trigger up to two retries with increasing delays and jitter. Each poll makes at most three requests. The client reserves a 20-second request timeout before scheduling a retry within an 85-second budget. It respects `Retry-After` in seconds or HTTP date form. Scheduled checks skipped during a longer wait count separately. Other HTTP errors and malformed observations end the poll immediately.
+
+In [readings](http://127.0.0.1:52773/packing/readings), `collector.history` runs oldest first. Each entry records the UTC completion time, final outcome and request sequence. For example, `[503, "ok"]` means the second request fetched a payload. Check the final outcome for SCO processing errors. `lastHttpStatus` can refer to an earlier request even when the feed is current. The log excludes response bodies and request headers. Upgrades retain the existing counters and start collecting new diagnostics from the next poll.
 
 | Cause | Sam’s next check |
 | --- | --- |
 | Network | Verify connectivity and check indoor humidity while the feed is down. |
-| Provider HTTP | Check the upstream service and request limits. |
+| Provider HTTP | Check the status code and next permitted request time. For 429, respect the service limit. For 5xx, check upstream availability. |
 | Invalid data | Check coordinates, UTC timestamps, units and conflicting observations. |
 | SCO processing | Inspect the SC production event log, writes and cube synchronization. |
 
-On a fresh connected installation, compare the chart with `collector` in [readings](http://127.0.0.1:52773/packing/readings). Replaying the demo does not increment the scheduled counter. In this [recorded recovery from version 1.2](docs/collector.png) one of two automatic polls failed. Network accounted for the entire failure count. A successful poll after restarting the service restored the current reading and kept the earlier error visible. The [isolated native test](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-native.py) records five failures inside an SC transaction, checks the two network failures and one each of the other causes, then rolls everything back. It never adds synthetic errors to the working dashboard.
+In this [recorded recovery from version 1.2](docs/collector.png) one of two automatic polls failed. A successful poll after restarting the service restored the current reading and kept the network error visible. The [isolated native test](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-native.py) checks five failed polls, a successful retry, recovery and the 96-poll history limit inside an SC transaction. It rolls back all synthetic results.
 
 ### Find repeated errors across the SC production
 

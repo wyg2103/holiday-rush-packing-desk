@@ -5,10 +5,13 @@ Parameter ADAPTER = "Ens.InboundAdapter";
 Method OnProcessInput(input As %RegisteredObject, Output output As %RegisteredObject) As %Status
 {
     set ..%WaitForNextCallInterval=1
-    set outcome="store",saved=""
+    set outcome="store",saved="",trace=""
     try {
-        set inputBody=..Fetch(^PackingDesk("warehouse"))
-        if $extract(inputBody)'="{" {
+        set poll=##class(%DynamicObject).%FromJSON(..Fetch(^PackingDesk("warehouse"),^PackingDesk("pollStats")))
+        set inputBody=poll.body,trace=poll.trace.%ToJSON()
+        if inputBody="deferred" {
+            set outcome="deferred",sc=$$$OK
+        } elseif $extract(inputBody)'="{" {
             set outcome=inputBody
             set sc=$$$ERROR($$$GeneralError,"Weather poll failed: "_outcome)
         } else {
@@ -28,26 +31,28 @@ Method OnProcessInput(input As %RegisteredObject, Output output As %RegisteredOb
     } catch error {
         set sc=error.AsStatus()
     }
-    do ..Record(outcome,saved)
+    do ..Record(outcome,saved,trace)
     quit sc
 }
 
-ClassMethod Fetch(site As %String) As %String(MAXLEN = 8192) [ Language = python ]
+/// The local envelope includes escaped JSON. Only the original 8192-character body reaches SCO.
+ClassMethod Fetch(site As %String, stats As %String(MAXLEN = 32767)) As %String(MAXLEN = 32767) [ Language = python ]
 {
     import json
     import sys
     if "/tmp/packing-desk" not in sys.path:
         sys.path.insert(0, "/tmp/packing-desk")
-    from weather import automatic_input
-    return automatic_input(json.loads(site))
+    from weather import scheduled_input
+    return json.dumps(scheduled_input(json.loads(site), json.loads(stats).get("retryNotBefore")))
 }
 
-ClassMethod Record(outcome As %String, saved As %String) [ Language = python ]
+ClassMethod Record(outcome As %String, saved As %String, trace As %String = "") [ Language = python ]
 {
+    import json
     import sys
     if "/tmp/packing-desk" not in sys.path:
         sys.path.insert(0, "/tmp/packing-desk")
     from desk import record_poll
-    record_poll(outcome, saved)
+    record_poll(outcome, saved, json.loads(trace) if trace else {})
 }
 }

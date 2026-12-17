@@ -695,24 +695,66 @@ const causes = {
   store: ['SCO processing', 'Review the SC production event log and weather cube.']
 };
 
+function renderPollHistory(history) {
+  const panel = el('pollHistory'), log = el('pollLog'), rows = el('pollRows');
+  panel.hidden = !history?.length;
+  if (panel.hidden) {
+    rows.replaceChildren();
+    return;
+  }
+  text('pollLabel', 'Recent automatic polls · ' + history.length + ' shown, newest first');
+  const requests = step => Number.isInteger(step) ? 'HTTP ' + step :
+    step === 'ok' ? 'Fetched' : causes[step][0];
+  const next = rows.cloneNode(false);
+  for (const poll of [...history].reverse()) {
+    const result = poll.outcome === 'success' ? node('strong','Success') :
+      node('strong','Failed · ' + causes[poll.outcome][0],'warning');
+    tableRow(next, [poll.at.slice(0,19).replace('T',' '), result,
+      poll.tries?.length ? poll.tries.map(requests).join(' → ') : 'No request details']);
+    next.lastChild.dataset.at = poll.at;
+  }
+  if (rows.isEqualNode(next)) return;
+  // Preserve the visible poll when an automatic refresh adds rows above it.
+  const anchor = log.scrollTop && [...rows.children].find(r => r.offsetTop + r.offsetHeight > log.scrollTop);
+  const offset = anchor && anchor.offsetTop - log.scrollTop;
+  rows.replaceChildren(...next.children);
+  const restored = anchor && [...rows.children].find(r => r.dataset.at === anchor.dataset.at);
+  if (restored) log.scrollTop = restored.offsetTop - offset;
+}
+
 function renderCollector(c, failed) {
-  const warning = failed || c.stale;
+  const utc = time => time.slice(0,19).replace('T',' ') + ' UTC';
+  const warning = failed || c.stale || !!c.retryNotBefore;
   const status = failed ? 'Latest automatic poll failed. ' + causes[c.outcome][1] :
     !c.attempts ? 'No automatic poll yet. Confirm the service is running in SC.' :
     c.stale ? 'Automatic reading is stale. Check the service and verify humidity indoors.' :
     'Automatic feed is current.';
   el('feedStatus').classList.toggle('warning', Boolean(warning));
-  text('feedStatus', status);
+  const wait = c.retryNotBefore ? ' Automatic requests paused until at least ' + utc(c.retryNotBefore) + '.' : '';
+  text('feedStatus', status + wait);
   const percentage = c.attempts ? ' (' + (100*c.failed/c.attempts).toFixed(1) + '%)' : '';
   text('pollTotals', fmt(c.failed) + ' failed' + percentage + ' · ' + fmt(c.successes) +
     ' succeeded · ' + fmt(c.attempts) + (c.attempts === 1 ? ' total poll' : ' total polls'));
   const times = el('pollTimes');
   times.replaceChildren();
-  const utc = time => time.slice(0,19).replace('T',' ') + ' UTC';
   if (c.lastAttempt) times.append(node('span','Last attempt · ' + utc(c.lastAttempt)));
   if (c.lastSuccess) times.append(node('span','Last success · ' + utc(c.lastSuccess)));
   if (c.receipt) times.append(node('span','Automatic observation · ' + c.receipt.time.replace('T',' ') + ' UTC'));
   if (c.lastFailure) times.append(node('span','Last error · ' + causes[c.reason][0] + ' · ' + utc(c.lastFailure)));
+  if (c.failureStreak) times.append(node('span','Consecutive failed polls · ' + fmt(c.failureStreak)));
+  if (c.deferred) times.append(node('span','Scheduled checks skipped during provider waits · ' + fmt(c.deferred)));
+  const details = el('pollDetails');
+  details.replaceChildren();
+  if (c.retryPolls) details.append(node('p', 'Successful after retry · ' + fmt(c.retrySuccesses) +
+    ' of ' + fmt(c.retryPolls) + ' retried polls'));
+  if (c.lastHttpStatus && c.lastHttpAt) details.append(node('p', 'Last HTTP error · ' + c.lastHttpStatus +
+    ' · Poll ended ' + utc(c.lastHttpAt)));
+  if (c.lastRecovery) {
+    const {failedAt,recoveredAt,failures} = c.lastRecovery;
+    details.append(node('p', 'Last recovery after ' + fmt(failures) + (failures === 1 ? ' failed poll' : ' failed polls') +
+      ' · ' + utc(failedAt) + ' → ' + utc(recoveredAt)));
+  }
+  renderPollHistory(c.history);
   const chart = el('pollChart');
   chart.replaceChildren(node('small', 'Failures by cause · share of all failed polls'));
   for (const [key,[label]] of Object.entries(causes)) {
@@ -905,7 +947,8 @@ async function refreshWeather() {
     text('issues','Recent issues unavailable.');
     text('feedStatus','Automatic collection statistics unavailable.');
     el('feedStatus').classList.add('warning');
-    for (const id of ['pollTotals','pollTimes','pollChart']) text(id,'');
+    for (const id of ['pollTotals','pollTimes','pollChart','pollDetails']) text(id,'');
+    renderPollHistory([]);
     return;
   }
   renderReadings(readings);

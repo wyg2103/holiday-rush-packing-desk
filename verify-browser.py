@@ -364,6 +364,7 @@ def run():
             check(stock)
             click('#refresh')
             check(stock + " && el('rhNote').textContent.includes('unavailable') && !el('pollTotals').textContent && "
+                  "el('pollHistory').hidden && !el('pollRows').childElementCount && !el('pollDetails').textContent && "
                   "el('rh').textContent === '–' && el('rhSource').hidden && el('replay').hidden && "
                   "!el('weather').classList.contains('stale') && !el('peak').textContent && "
                   "el('alertNote').textContent.includes('unavailable') && !el('openIssues').textContent")
@@ -393,6 +394,65 @@ def run():
                 ['74%', 'Check auto feed', True, False, True],
                 ['74%', 'Below 75% threshold', True, False, True],
             ], states
+            view('humidity')
+            size(390, 844)
+            diagnostics = script("""
+                const panel = el('pollHistory'), rows = el('pollRows'), log = el('pollLog');
+                const details = el('pollDetails'), status = el('feedStatus');
+                const old = {outcome:'success', attempts:15, successes:15, failed:0,
+                             errors:{network:0, provider:0, invalid:0, store:0}};
+                const at = n => new Date(Date.UTC(2026,11,16,0,n*15)).toISOString();
+                const history = Array.from({length:15}, (_,n) => ({at:at(n), outcome:'success', tries:['ok']}));
+                delete history[0].tries;
+                history[1].tries = [];
+                history.push({at:at(15), outcome:'store', tries:['ok']},
+                             {at:at(16), outcome:'network', tries:['network','network']},
+                             {at:at(17), outcome:'provider', tries:[429]});
+                const failure = {...old, outcome:'provider', attempts:18, failed:3, failureStreak:3,
+                    errors:{network:1, provider:1, invalid:0, store:1}, lastFailure:at(17), reason:'provider',
+                    retryPolls:1, retrySuccesses:0, lastHttpStatus:429, lastHttpAt:at(17),
+                    retryNotBefore:at(19), deferred:1, history};
+                renderCollector(failure, true);
+                const checks = {
+                    paused: status.innerText.includes('paused until at least 2026-12-16 04:45:00 UTC') &&
+                            status.classList.contains('warning') && details.innerText.includes('429') &&
+                            el('pollTimes').innerText.includes('Consecutive failed polls · 3') &&
+                            el('pollTimes').innerText.includes('skipped during provider waits · 1'),
+                    collapsed: !panel.hidden && !panel.open
+                };
+                el('pollLabel').click();
+                checks.ordered = rows.children.length === 18 && rows.firstChild.innerText.includes('HTTP 429') &&
+                    rows.children[1].innerText.includes('Network → Network') &&
+                    rows.children[2].innerText.includes('Failed · SCO processing') &&
+                    rows.children[2].innerText.includes('Fetched');
+                checks.missing = [16,17].every(n => rows.children[n].innerText.includes('No request details'));
+                log.scrollTop = rows.children[5].offsetTop;
+                const relativeTop = index => rows.children[index].getBoundingClientRect().top - log.getBoundingClientRect().top;
+                const anchor = relativeTop(5);
+                const first = rows.firstChild;
+                renderCollector(failure, true);
+                checks.unchanged = first === rows.firstChild && log.scrollTop > 0;
+                renderCollector({...failure, outcome:'success', attempts:19, successes:16, failureStreak:0,
+                    retryPolls:2, retrySuccesses:1, lastHttpStatus:503, lastHttpAt:at(19), retryNotBefore:null,
+                    lastRecovery:{failedAt:at(15), recoveredAt:at(19), failures:3}, lastSuccess:at(19),
+                    history:[...history, {at:at(19), outcome:'success', tries:[503,'ok']}]}, false);
+                checks.restored = status.innerText === 'Automatic feed is current.' &&
+                    !status.classList.contains('warning') && details.innerText.includes('1 of 2 retried polls') &&
+                    details.innerText.includes('503 · Poll ended 2026-12-16 04:45:00 UTC') &&
+                    details.innerText.includes('Last recovery after 3 failed polls') &&
+                    details.innerText.includes('03:45:00 UTC → 2026-12-16 04:45:00 UTC') &&
+                    !el('pollTimes').innerText.includes('Consecutive failed') &&
+                    rows.firstChild.innerText.includes('HTTP 503 → Fetched') && rows.firstChild.innerText.includes('Success');
+                checks.stable = panel.open && Math.abs(relativeTop(6) - anchor) <= 1 &&
+                    document.documentElement.scrollWidth <= innerWidth && log.scrollWidth <= log.clientWidth;
+                renderCollector(old, false);
+                checks.legacy = panel.hidden && !rows.childElementCount && !details.textContent &&
+                    el('pollChart').childElementCount === 5;
+                return checks;
+            """)
+            assert all(diagnostics.values()), diagnostics
+            size(1440, 960)
+            view('dispatch')
             for pattern, available in [("*PackingOTDSUP0001", 5), ("*PackingOTD*", 0)]:
                 cdp("Network.setBlockedURLs", urls=[pattern])
                 click('#refresh')

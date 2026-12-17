@@ -208,11 +208,23 @@
         <div>
           <strong id="pollTotals"></strong>
           <p id="pollTimes"></p>
-          <small>Automatic attempts only. A manual reading or demo replay cannot clear a collection failure.</small>
+          <small>Each automatic poll counts once, including retries. Manual readings and demo replays do not count.</small>
           <a href="#interfaces">Check SC message errors by target <svg><use href="#arrow"/></svg></a>
         </div>
-        <div id="pollChart" aria-label="Failed automatic polls by cause"></div>
+        <div>
+          <div id="pollChart" aria-label="Failed automatic polls by cause"></div>
+          <div id="pollDetails"></div>
+        </div>
       </div>
+      <details id="pollHistory" hidden>
+        <summary id="pollLabel">Recent automatic polls</summary>
+        <div id="pollLog" class="scroll" tabindex="0" role="region" aria-labelledby="pollLabel">
+          <table aria-label="Automatic polls, newest first">
+            <thead><tr><th>Completed (UTC)</th><th>Final result</th><th>Weather requests in order</th></tr></thead>
+            <tbody id="pollRows"></tbody>
+          </table>
+        </div>
+      </details>
     </article>
     <article class="panel">
       <div class="bar"><h2>Recent activity</h2><span class="kicker">Last 10 created</span></div>

@@ -7,6 +7,7 @@ import sys
 import unittest
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 from urllib.error import HTTPError, URLError
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -81,7 +82,7 @@ class WeatherContract(unittest.TestCase):
     @patch.object(weather.time, "sleep")
     def test_automatic_poll_failure_categories(self, sleep):
         for error, expected in [(TimeoutError(), "network"), (URLError("unreachable"), "network"),
-                                (HTTPError("example", 429, "rate limit", {}, io.BytesIO()), "provider"),
+                                (HTTPError("example", 400, "bad request", {}, io.BytesIO()), "provider"),
                                 (ValueError("bad payload"), "invalid")]:
             with self.subTest(error=error), patch.object(weather, "fetch_current", side_effect=error) as fetch:
                 self.assertEqual(weather.automatic_input(self.site), expected)
@@ -96,6 +97,108 @@ class WeatherContract(unittest.TestCase):
                 self.assertEqual(weather.automatic_input(self.site), "invalid")
         with patch.object(weather, "fetch_current", return_value={"test": 200}):
             self.assertEqual(json.loads(weather.automatic_input(self.site)), {"test": 200})
+
+    def http(self, code, after=None):
+        headers = {"Retry-After": after} if after is not None else {}
+        return HTTPError("example", code, "private details", headers, io.BytesIO(b"private body"))
+
+    @patch.object(weather.time, "sleep")
+    def test_retryable_statuses_preserve_the_first_failure(self, sleep):
+        for code in (408, 429, 500, 502, 503, 504):
+            sleep.reset_mock()
+            err = self.http(code)
+            with self.subTest(code=code), patch.object(weather, "fetch_current", side_effect=[err, {"ok": 1}]):
+                result = weather.scheduled_input(self.site, None)
+                self.assertEqual(result["trace"], {"tries": [code, "ok"]})
+                self.assertTrue(err.closed)
+                self.assertEqual(json.loads(result["body"]), {"ok": 1})
+                self.assertEqual(sleep.call_count, 1)
+                self.assertGreaterEqual(sleep.call_args.args[0], 5 if code == 429 else 2)
+        for code in (400, 401, 403, 404, 422, 501):
+            with self.subTest(code=code), patch.object(weather, "fetch_current", side_effect=self.http(code)) as call:
+                self.assertEqual(weather.scheduled_input(self.site, None),
+                                 {"body": "provider", "trace": {"tries": [code]}})
+                call.assert_called_once()
+
+    @patch.object(weather.time, "sleep")
+    def test_retry_after_formats_budget_and_cooldown(self, sleep):
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        date = format_datetime(now + timedelta(seconds=32), usegmt=True)
+        self.assertEqual(weather.retry_at(date, now), now + timedelta(seconds=32))
+        for bad in (None, "", "-1", "tomorrow", "4.5", "9"*5000):
+            self.assertIsNone(weather.retry_at(bad, now))
+        for header in ("31", date):
+            sleep.reset_mock()
+            with patch.object(weather, "fetch_current", side_effect=[self.http(429, header), {"ok": 1}]):
+                self.assertEqual(weather.scheduled_input(self.site, None)["trace"]["tries"], [429, "ok"])
+                self.assertGreaterEqual(sleep.call_args.args[0], 30)
+        sleep.reset_mock()
+        with patch.object(weather, "fetch_current", side_effect=self.http(503, "1800")) as call:
+            poll = weather.scheduled_input(self.site, None)
+            self.assertEqual(poll["body"], "provider")
+            resume = poll["trace"]["retryNotBefore"]
+            self.assertGreaterEqual(datetime.fromisoformat(resume), now + timedelta(seconds=1800))
+            self.assertEqual(weather.scheduled_input(self.site, resume)["body"], "deferred")
+            call.assert_called_once()
+            sleep.assert_not_called()
+        with patch.object(weather, "fetch_current", return_value={"ok": 1}):
+            self.assertEqual(weather.scheduled_input(self.site, now.isoformat())["trace"], {"tries": ["ok"]})
+
+    @patch.object(weather.time, "sleep")
+    def test_retry_bound_and_failure_changes(self, sleep):
+        for errors, expected, attempts in [
+            ([self.http(503), self.http(502), self.http(429, "1800")], "provider", [503,502,429]),
+            ([self.http(503), self.http(403)], "provider", [503,403]),
+            ([self.http(503, "bogus"), TimeoutError()], "network", [503,"network"]),
+            ([TimeoutError(), self.http(504), ValueError()], "invalid", ["network",504,"invalid"])
+        ]:
+            sleep.reset_mock()
+            with patch.object(weather, "fetch_current", side_effect=errors) as call:
+                poll = weather.scheduled_input(self.site, None)
+                self.assertEqual(poll["body"], expected)
+                self.assertEqual(poll["trace"]["tries"], attempts)
+                self.assertEqual(call.call_count, len(attempts))
+                self.assertEqual(sleep.call_count, len(attempts)-1)
+                self.assertEqual("retryNotBefore" in poll["trace"], attempts[-1] == 429)
+                self.assertNotIn("private", json.dumps(poll))
+        with patch.object(weather.time, "monotonic", side_effect=[10, 80]), \
+                patch.object(weather, "fetch_current", side_effect=self.http(503)) as call:
+            self.assertEqual(weather.scheduled_input(self.site, None)["body"], "provider")
+            call.assert_called_once()
+
+    def test_upgrade_retry_and_recovery_history(self):
+        state = {"pollStats": json.dumps({"success":1,"network":1,"outcome":"success"})}
+        with patch.dict(sys.modules, iris=SimpleNamespace(gref=lambda _: state)):
+            desk = runpy.run_path(str(Path(__file__).with_name("desk.py")))
+        read, record = desk["collector_state"], desk["record_poll"]
+        self.assertEqual((read()["attempts"], read()["history"]), (2, []))
+        receipt = json.dumps(dict(time=self.time, rh=72, source="Open-Meteo", issue=None))
+        future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+        record("provider", "", dict(tries=[429], retryNotBefore=future))
+        previous = read()
+        record("deferred", "")
+        self.assertEqual(read(), dict(previous, deferred=1))
+        record("network", "", dict(tries=["network","network"]))
+        self.assertEqual(read()["failureStreak"], 2)
+        record("success", receipt, dict(tries=[503,"ok"]))
+        good = read()
+        self.assertEqual((good["retryPolls"],good["retrySuccesses"],good["failureStreak"]), (2,1,0))
+        self.assertEqual(good["lastHttpStatus"], 503)
+        self.assertEqual(good["lastRecovery"], dict(failedAt=previous["lastFailure"],
+                                                     recoveredAt=good["lastSuccess"],failures=2))
+        self.assertIsNone(good["retryNotBefore"])
+        record("store", "", dict(tries=[504,"ok"]))
+        self.assertEqual((read()["retrySuccesses"], read()["receipt"]), (1, json.loads(receipt)))
+        for _ in range(98):
+            record("success", receipt, dict(tries=["ok"]))
+        current = read()
+        self.assertEqual((current["attempts"], len(current["history"])), (104, 96))
+        self.assertTrue(all(x["outcome"]=="success" for x in current["history"]))
+        self.assertEqual(current["lastRecovery"]["failures"], 1)
+        self.assertNotIn("history", read(False))
+        with self.assertRaises(ValueError):
+            record("provider", "", dict(tries=["private"]))
+        self.assertEqual(read(), current)
 
     def test_automatic_attempts_are_independent_of_newer_manual_weather(self):
         state = {"pollStats": "{}"}

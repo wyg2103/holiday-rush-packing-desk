@@ -224,46 +224,90 @@ def recent_issues():
 
 
 POLL_ERRORS = ("network", "provider", "invalid", "store")
+POLL_HISTORY_LIMIT = 96
 
 
-def record_poll(outcome, receipt):
+def recent_polls(state, stats):
+    return json.loads(state[stats["historyKey"]]) if "historyKey" in stats else []
+
+
+def record_poll(outcome, receipt, trace=None):
     # One service worker writes one atomic summary per completed automatic poll.
     # Manual uploads, message retries inside the operation and replays never count.
-    if outcome not in (*POLL_ERRORS, "success"):
+    if outcome not in (*POLL_ERRORS, "success", "deferred"):
         raise ValueError("Unrecognized collection outcome")
     state = iris.gref("^PackingDesk")
     stats = json.loads(state["pollStats"])
+    if outcome == "deferred":
+        stats["deferred"] = stats.get("deferred", 0) + 1
+        state["pollStats"] = json.dumps(stats, separators=(",", ":"))
+        return
+    trace = trace or {}
+    tries = trace.get("tries", [])
+    if len(tries) > 3 or any(not (type(t) is int and 100 <= t <= 599) and
+                             t not in ("network", "ok", "invalid") for t in tries):
+        raise ValueError("Invalid weather attempt trace")
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    stats["retryNotBefore"] = trace.get("retryNotBefore")
+    for t in tries:
+        if type(t) is int:
+            stats["lastHttpStatus"] = t
+            stats["lastHttpAt"] = now
+    if len(tries) > 1:
+        stats["retryPolls"] = stats.get("retryPolls", 0) + 1
+        if outcome == "success":
+            stats["retrySuccesses"] = stats.get("retrySuccesses", 0) + 1
     stats["lastAttempt"] = now
     stats["outcome"] = outcome
     stats[outcome] = stats.get(outcome, 0) + 1
     if outcome == "success":
+        if stats.get("failureStreak"):
+            stats["lastRecovery"] = dict(failedAt=stats.pop("failedSince"), recoveredAt=now,
+                                         failures=stats["failureStreak"])
+            stats["failureStreak"] = 0
         stats["lastSuccess"] = now
         stats["receipt"] = json.loads(receipt)
     else:
+        stats.setdefault("failedSince", now)
+        stats["failureStreak"] = stats.get("failureStreak", 0) + 1
         stats["lastFailure"] = now
         stats["reason"] = outcome
+    # Publish a complete snapshot with one pointer change. Brief never reads the history.
+    history = recent_polls(state, stats)
+    history.append(dict(at=now, outcome=outcome, tries=tries))
+    slot = "pollHistoryB" if stats.get("historyKey") == "pollHistoryA" else "pollHistoryA"
+    state[slot] = json.dumps(history[-POLL_HISTORY_LIMIT:], separators=(",", ":"))
+    stats["historyKey"] = slot
     state["pollStats"] = json.dumps(stats, separators=(",", ":"))
 
 
-def collector_state():
-    stats = json.loads(iris.gref("^PackingDesk")["pollStats"])
+def collector_state(details=True):
+    state = iris.gref("^PackingDesk")
+    stats = json.loads(state["pollStats"])
     errors = {key: stats.get(key, 0) for key in POLL_ERRORS}
     failed = sum(errors.values())
     ok = stats.get("success", 0)
     receipt = stats.get("receipt")
     age = None
+    now = datetime.now(timezone.utc)
     if receipt:
         observed = datetime.fromisoformat(receipt["time"]).replace(tzinfo=timezone.utc)
-        now = datetime.now(timezone.utc)
         age = int((now - observed).total_seconds() // 60)
-    return dict(attempts=ok + failed, successes=ok, failed=failed, errors=errors,
+    summary = dict(attempts=ok + failed, successes=ok, failed=failed, errors=errors,
                 lastAttempt=stats.get("lastAttempt"), lastSuccess=stats.get("lastSuccess"),
                 lastFailure=stats.get("lastFailure"), reason=stats.get("reason"), outcome=stats.get("outcome"),
                 receipt=receipt, ageMinutes=age, stale=age is None or age >= 30 or age < -15)
+    if details:
+        resume = stats.get("retryNotBefore")
+        summary.update(retryPolls=stats.get("retryPolls", 0), retrySuccesses=stats.get("retrySuccesses", 0),
+                       lastHttpStatus=stats.get("lastHttpStatus"), lastHttpAt=stats.get("lastHttpAt"),
+                       failureStreak=stats.get("failureStreak", 0), lastRecovery=stats.get("lastRecovery"),
+                       retryNotBefore=resume if resume and datetime.fromisoformat(resume) > now else None,
+                       deferred=stats.get("deferred", 0), history=recent_polls(state, stats))
+    return summary
 
 
-def weather_state():
+def weather_state(details=False):
     def latest(source):
         observations = rows("SELECT TOP 1 Observed,Humidity,IssueUid FROM Packing.Observation "
                             "WHERE Site=? AND SourceName=? ORDER BY Observed DESC", WAREHOUSE, source)
@@ -279,7 +323,7 @@ def weather_state():
         observed = datetime.fromisoformat(live["time"]).replace(tzinfo=timezone.utc)
         age = int((datetime.now(timezone.utc) - observed).total_seconds() // 60)
     return dict(weather=live or replay, replay=replay, liveAgeMinutes=age, issues=recent_issues(),
-                collector=collector_state(),
+                collector=collector_state(details),
                 stale=age is not None and (age >= 30 or age < -15))
 
 
@@ -325,7 +369,7 @@ def dispatch(action, value, day, protect=""):
     elif action == "weather":
         answer = humidity(value)
     elif action == "readings":
-        answer = weather_state()
+        answer = weather_state(details=True)
     else:
         answer = brief(day)
     return json.dumps(answer, allow_nan=False, separators=(",", ":"))
