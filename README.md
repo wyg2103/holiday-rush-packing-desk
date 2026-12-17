@@ -14,7 +14,9 @@
 
 **Try it in your browser.** In **Suppliers**, compare Prairie Crunch with Cocoa Ridge. In **Dispatch → Release impact**, choose **08** for 23 December. Open **Review 16 displaced orders** and choose **Keep 33735183**. The ready count drops from 189 to 188. The browser uses SCO directly and needs no Power BI account or installation.
 
-**Power BI** · [Supplier preview](docs/bi-supplier.png) · [Release preview](docs/bi-release.png) · [Open the interactive report on Windows](power-bi/README.md). The separate Power BI project connects to the same sample through a local read-only adapter.
+**Power BI** · [Watch the walkthrough (1:20)](https://youtu.be/w4rB4iX0DXU) · [Download the offline report (.pbix)](https://github.com/wyg2103/holiday-rush-packing-desk/releases/download/power-bi-snapshot-2026-12-11/Holiday-Rush-Packing-Desk.pbix) · [Supplier preview](docs/bi-supplier.png) · [Release preview](docs/bi-release.png)
+
+Open the report in Power BI Desktop on Windows and **skip Refresh**. Both pages include the 11 December 2026 sample. You can explore all ten plans without signing in or running SCO. To load data from SCO, follow the [project and refresh guide](power-bi/README.md).
 
 ## Start from a clean clone
 
@@ -276,7 +278,7 @@ The application and original QA scenarios are [MIT licensed](LICENSE). The [star
 | Bonus Title | Proof | Added |
 | --- | --- | :---: |
 | Build Your Own Dataset | [Original QA lots](receiving-scenarios.csv) are [matched to line 30 of the official sample shipment](prepare.py) and drive the [five independently checked outcomes](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-plan.py). Select **+49**, **+50** and **Test short date** to reproduce the change. | + |
-| Business Intelligence Visualization | [Refresh Power BI Desktop](power-bi/README.md) via the [read-only SCO adapter](power-bi/serve_sco.py). Find [Cocoa Ridge line 30](docs/bi-supplier.png), then see why [plan 08](docs/bi-release.png) sends 16 orders back to waiting. [Check all ten plans](power-bi/verify_report.py) or compare the decisions in the browser under Suppliers and Dispatch. | + |
+| Business Intelligence Visualization | [Watch the Power BI walkthrough (1:20)](https://youtu.be/w4rB4iX0DXU) or [download the offline report (.pbix)](https://github.com/wyg2103/holiday-rush-packing-desk/releases/download/power-bi-snapshot-2026-12-11/Holiday-Rush-Packing-Desk.pbix). In Power BI Desktop on Windows, **skip Refresh**. Find [Cocoa Ridge line 30](docs/bi-supplier.png), then see why [plan 08](docs/bi-release.png) sends 16 orders back to waiting. [Compare in a browser](https://holiday-rush-packing-desk.developer.iris-cloud.app/packing/) under Suppliers and Dispatch. [Check all ten plans](power-bi/verify_report.py) or [refresh from SCO](power-bi/README.md) via the [read-only adapter](power-bi/serve_sco.py). | + |
 | Embedded Python | [Packing.API.Dispatch and Seed](Packing.API.cls) run [inventory queries](desk.py) and [order allocation](planning.py) inside IRIS. Compare [the stock plan](http://127.0.0.1:52773/packing/plan) with [the 50-unit preview](http://127.0.0.1:52773/packing/plan?scenario=bridge). | + |
 | Docker Container Usage | [Compose](compose.yaml) and [the installer](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/install.sh) start SCO and the gateway. Follow the clean-clone steps above, then [check the Shortbread Tin pick](http://127.0.0.1:52773/packing/#inventory). | + |
 | IPM Package Deployment | [Install and verify the interface summary](https://github.com/wyg2103/holiday-rush-packing-desk#ipm-installation-for-the-interface-summary) with `zpm "install holiday-rush-packing-desk 1.4.0"`. The [manifest](module.xml) packages the same [SCO query](src/cls/HolidayRush/Interfaces.cls) the dashboard uses. Run `bash verify-ipm.sh` from a clone to test the archive independently. | + |
