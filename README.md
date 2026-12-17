@@ -4,13 +4,15 @@
 
 **[Try the live demo](https://holiday-rush-packing-desk.developer.iris-cloud.app/packing/)** — No sign-in required. In **Dispatch**, select **+49**, then **+50**. The waiting queue drops from 23 orders to one, then to zero. Select **Stock** to return to the original plan.
 
-**[Watch the demo (3:21)](https://youtu.be/9SJ_O3PwwfY)** — Follow the last order from the waiting queue to a shelf lot. This SCO screen recording includes English captions and synthesized English narration.
+**[Watch the shift handoff (1:31)](https://youtu.be/hUZ1NC7sn04)** — Would you protect one order if two earlier orders had to wait? Compare suppliers, test a receipt and download a handoff for the next shift.
 
-**Who waits if Sam keeps a promise?** Set **Ship date** to **23 December 2026** and select **+440**. The ready count rises from 150 to 189, but 16 orders lose their place. Open **Review 16 displaced orders** and choose **Keep 33735183**. One order returns and two with earlier ship dates move out. Compare their dates and values before confirming the switch. No inventory is reserved.
+**[Watch Monday's packing plan (3:21)](https://youtu.be/9SJ_O3PwwfY)** — Follow the last order from the waiting queue to a shelf lot. Both recordings show SCO in use with English captions and synthesized narration.
+
+**Four screenshots** · [Supplier calls](docs/supplier-calls.png) · [Release impact](docs/release-impact.png) · [Order protection](docs/order-protection.png) · [Shift handoff](docs/shift-handoff.png)
 
 ![Dispatch plan showing the Monday stock shortfall and the receipt simulator](docs/dispatch.png)
 
-**Try the two report decisions in a browser.** In **Suppliers**, compare Prairie Crunch with Cocoa Ridge. In **Dispatch → Release impact**, switch between plans **03**, **04** and **05**. Open **Shift handoff** to pass the exceptions to the next shift. The browser uses the SCO APIs directly. It needs no Power BI account or desktop software.
+**Try it in your browser.** In **Suppliers**, compare Prairie Crunch with Cocoa Ridge. In **Dispatch → Release impact**, choose **08** for 23 December. Open **Review 16 displaced orders** and choose **Keep 33735183**. The ready count drops from 189 to 188. The browser uses SCO directly and needs no Power BI account or installation.
 
 **Power BI** · [Supplier preview](docs/bi-supplier.png) · [Release preview](docs/bi-release.png) · [Open the interactive report on Windows](power-bi/README.md). The separate Power BI project connects to the same sample through a local read-only adapter.
 
@@ -63,11 +65,37 @@ The [13 original inspection rows](receiving-scenarios.csv) describe five alterna
 
 ## Hand over a shift
 
-Try this exercise with the contest snapshot. The buyer records a call, receiving checks the goods and the dispatch lead decides whether to change the pick list. No action here contacts a supplier, reserves stock, posts a receipt or authorizes shipment.
+Follow the same receipt from the supplier call to the next shift. This exercise uses contest data. It never contacts a supplier, reserves stock, posts a receipt or authorizes shipment.
 
-1. **Buyer.** On 14 December open **Suppliers**. Prairie Crunch has the lowest historical PO rate (55.8%). Select Cocoa Ridge (85.2%) to find the overdue 440 packs on shipment `d9882c88`, line 30. The immediate gap is 50. In **Dispatch**, check the selected line and open **Shift handoff**. Choose **Awaiting reply** and set a next check. A date after dispatch triggers an escalation. **Cannot supply** prompts the buyer to check alternatives. It leaves the stock plan unchanged.
-2. **Receiving and QA.** Choose **Release impact** plan **04** and then **05**. One pack expires a day too early, leaving order `071ff5a0` waiting. Verify actual receipt, lot labels and QA approval in the warehouse system. A supplier's ETA is insufficient.
-3. **Dispatch lead.** Choose **08**, then **Keep 33735183** under **Review 16 displaced orders**. The sheet distinguishes the 15 original orders still displaced from the two orders that lose their place compared with default priority on the same receipt. Review the earlier due dates before changing any promise. **Download text** or **Print handoff** captures the selected line and plan, independently of the queue search and pagination.
+### 1. Who should the buyer call?
+
+Set **Ship date** to **14 December 2026**. In **Suppliers**, compare Prairie Crunch (55.8% of purchase orders on time) with Cocoa Ridge (85.2%). Call Cocoa Ridge first. Its shipment `d9882c88`, line 30, was due on 9 December. The 440 overdue packs could cover Monday's 50-pack gap.
+
+![Cocoa Ridge has 440 overdue packs on line 30 and a separate 160 packs due on 14 December](docs/supplier-calls.png)
+
+### 2. What changes when receiving releases the stock?
+
+In **Dispatch → Release impact**, try plans **03**, **04** and **05**. With 49 eligible packs Sam can fill 139 orders. The 50th pack clears the queue, unless it expires on day 21. Then order `071ff5a0` has to wait again. Check the receipt, lot labels and QA approval before committing stock.
+
+Now select **08 · 23 Dec · Release 440**. Of 241 orders, stock alone covers 150. With the full receipt, 55 move in and 16 move out, leaving 189 ready. Select **Back to waiting** to see the 16 displaced orders.
+
+![Plan 08 shows 189 ready and 52 waiting, with order 33735183 missing three packs of gingerbread cookies](docs/release-impact.png)
+
+### 3. Who waits if Sam keeps a promise?
+
+Open **Review 16 displaced orders** and choose **Keep 33735183**. The order due on 18 December returns, but two due on 17 December lose their place. With the same receipt, 188 orders are ready and their combined value falls by $124.96. Check both earlier commitments before changing the pick list.
+
+![Order 33735183 worth $114.98 moves in while orders 9ad1f6cd and b27fa38f worth $239.94 together move out](docs/order-protection.png)
+
+### 4. What should the next shift check?
+
+Leave the priority preview in place. Selecting plan **08** again clears protection. Open **Shift handoff**, choose **Awaiting reply** and set **Next check** to **22 December 2026**.
+
+Scroll through the exceptions. Of the original 150 orders, 15 still have to wait. The sheet also lists the two orders displaced by the priority change. Use **Download text** or **Print handoff** before reloading. Both include the affected orders across all pages, even with a queue filter active.
+
+![Shift handoff for 23 December shows the buyer's next check, the first eligible expiry date and the dispatch review](docs/shift-handoff.png)
+
+A date after dispatch triggers an escalation. **Cannot supply** prompts the buyer to check alternatives and leaves the stock plan unchanged.
 
 Call drafts live in this page only, separately for each ship date and shipment line. Switching back restores that draft. Reloading the page clears it. A download is a local copy, not a shared task record. Use the warehouse's own approval process for real actions.
 
@@ -258,4 +286,4 @@ The application and original QA scenarios are [MIT licensed](LICENSE). The [star
 | Complete the Survey | Submitted the [SCO participant questionnaire](https://forms.cloud.microsoft/r/AGuRKF5Jpn) on 12 December 2026 with the [Open Exchange entry](https://openexchange.intersystems.com/package/Holiday-Rush-Packing-Desk) as the project link. | + |
 | First Article on Developer Community | | |
 | Second Article on Developer Community | | |
-| Video | [Can Sam pack all 140 orders on Monday? (3:21)](https://youtu.be/9SJ_O3PwwfY) Sam checks supplier receipts, lot expiry and a humidity alert, then compares 49 and 50 packs to decide which orders can ship. | + |
+| Video | [Monday's packing plan (3:21)](https://youtu.be/9SJ_O3PwwfY) shows Sam checking supplier receipts, lot expiry and humidity before deciding which orders to pack. [Shift handoff (1:31)](https://youtu.be/hUZ1NC7sn04) follows one protected order through the browser reports to the next shift. | + |
