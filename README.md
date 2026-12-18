@@ -151,7 +151,7 @@ With the same 440 packs on 23 December, Sam can get **191 orders** ready by prot
 
 **Before dispatch.** If Sam must ship `b27fa38f`, keep the default plan. All three previews delay it. If the team chooses the seven-order plan, check the departure date. All seven protected orders use stock expiring on 14 January 2027. On 24 December that stock has only 21 days left and no longer qualifies.
 
-**Scope of the comparison.** We ran the [allocator](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/planning.py) locally for all 65,536 subsets of the 16 displaced orders, including the empty selection. Selected orders go first, keeping the usual sequence within each group. The maximum was 191 ready orders. Of the 259 selections that reached it, the seven-order example has the highest value. Two selections tie for the highest value overall, protecting either `3760cbee` or `bb7cbb4d` alone. These results apply only to this sample, date, receipt and priority rule. Values are open order balances. The simulation does not estimate profit or realized sales.
+**Scope of the comparison.** We ran the [allocator](planning.py) locally for all 65,536 subsets of the 16 displaced orders, including the empty selection. Selected orders go first, keeping the usual sequence within each group. The maximum was 191 ready orders. Of the 259 selections that reached it, the seven-order example has the highest value. Two selections tie for the highest value overall, protecting either `3760cbee` or `bb7cbb4d` alone. These results apply only to this sample, date, receipt and priority rule. Values are open order balances. The simulation does not estimate profit or realized sales.
 
 ## How the numbers are built
 
