@@ -14,6 +14,8 @@
 
 **Try it in your browser.** In **Suppliers**, compare Prairie Crunch with Cocoa Ridge. In **Dispatch → Release impact**, choose **08** for 23 December. Open **Review 16 displaced orders** and choose **Keep 33735183**. The ready count drops from 189 to 188. The browser uses SCO directly and needs no Power BI account or installation.
 
+**One more order or more value?** In the walkthrough below, compare 191 ready orders with a 190-order plan worth $44.99 more. Check which earlier commitments each choice would delay.
+
 **Power BI** · [Watch the walkthrough (1:20)](https://youtu.be/w4rB4iX0DXU) · [Download the offline report (.pbix)](https://github.com/wyg2103/holiday-rush-packing-desk/releases/download/power-bi-snapshot-2026-12-11/Holiday-Rush-Packing-Desk.pbix) · [Supplier preview](docs/bi-supplier.png) · [Release preview](docs/bi-release.png)
 
 Open the report in Power BI Desktop on Windows and **skip Refresh**. Both pages include the 11 December 2026 sample. You can explore all ten plans without signing in or running SCO. To load data from SCO, follow the [project and refresh guide](power-bi/README.md).
@@ -129,6 +131,27 @@ On **23 December**, use the same **+440** receipt throughout. The default receip
 3. **Keep displaced (16)** restores those orders but moves 18 others back to waiting compared with the default receipt. Nine of those 18 were on the original stock-only list. **Keep original list (150)** preserves all 150 and adds 36 others. Compared with the default receipt, this restores 16 orders at the expense of 19 with earlier ship dates.
 
 The protected group is a hypothetical selection. The snapshot does not establish which orders Sam has promised. The planner keeps the usual order within each group and allocates the protected group first. **Now waiting** and **Now ready** compare against the same receipt under default priority. The queue filters still compare against stock alone. **Default priority** removes the override. Changing the date or receipt also clears it. Power BI shows the original scenarios without priority overrides.
+
+### One more order or more value?
+
+With the same 440 packs on 23 December, Sam can get **191 orders** ready by protecting seven orders. Protecting just `3760cbee` gets **190** ready, worth **$44.99 more**. Only one earlier order loses its place instead of five.
+
+| Orders to protect | Ready | Ready order value | Change vs. default | Now waiting vs. default |
+|---|---:|---:|---:|---:|
+| None (default priority) | 189 | $14,157.20 | $0.00 | 0 |
+| One (highest value) | 190 | $14,332.17 | +$174.97 | 1 |
+| Seven (most orders) | 191 | $14,287.18 | +$129.98 | 5 |
+| Eight (same count) | 191 | $14,172.20 | +$15.00 | 6 |
+
+**Try it in the [live demo](https://holiday-rush-packing-desk.developer.iris-cloud.app/packing/).** In **Dispatch → Release impact**, select **08 · 23 Dec · Release 440**. Open **Review 16 displaced orders**. After each preview, read **Same receipt vs. default priority** for the change from 189. **Ready value vs. stock** compares against the original 150. To check the dollar totals, subtract the waiting amount from the $19,761.05 unshipped balance.
+
+1. Open **Choose individual orders**. Select only `3760cbee` and click **Preview selected (1)**. Two orders become ready. Order `b27fa38f`, due 17 December, now waits.
+2. Reopen **Choose individual orders**. Leave `3760cbee` checked and add `d2896dd4`, `753c3570`, `86531c91`, `43e61343`, `c3c19dbb` and `bb7cbb4d`. Click **Preview selected (7)**. Seven orders become ready. Expand **Now waiting** to see the five orders due on 16–17 December that lose their places.
+3. Reopen the choices, add `efede0e7` and click **Preview selected (8)**. Expand **Now ready** and **Now waiting**. Compared with step 2, `efede0e7` ($39.99) replaces `91ed0913` ($154.97). The count stays at 191 and the value falls by $114.98. Click **Default priority** to return to 189. No stock changes.
+
+**Before dispatch.** If Sam must ship `b27fa38f`, keep the default plan. All three previews delay it. If the team chooses the seven-order plan, check the departure date. All seven protected orders use stock expiring on 14 January 2027. On 24 December that stock has only 21 days left and no longer qualifies.
+
+**Scope of the comparison.** We ran the [allocator](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/planning.py) locally for all 65,536 subsets of the 16 displaced orders, including the empty selection. Selected orders go first, keeping the usual sequence within each group. The maximum was 191 ready orders. Of the 259 selections that reached it, the seven-order example has the highest value. Two selections tie for the highest value overall, protecting either `3760cbee` or `bb7cbb4d` alone. These results apply only to this sample, date, receipt and priority rule. Values are open order balances. The simulation does not estimate profit or realized sales.
 
 ## How the numbers are built
 
