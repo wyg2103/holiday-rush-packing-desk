@@ -1,5 +1,7 @@
 # Holiday Rush Packing Desk
 
+**Decisions** · Review a plan, issue pick tickets from stock and hand off a damaged carton. The browser rehearsal resets on reload. A local Docker installation keeps the history in IRIS. See **From a plan to a pick ticket** below.
+
 **TL;DR** — Sam can pack **117 of 140 orders** on Monday. The other 23 are worth **$1,974.58**. Call Cocoa Ridge about its overdue candy canes. All 50 eligible packs clear the queue. In **Test short date**, one of those 50 expires on day 21, leaving one order waiting. The InterSystems Supply Chain Orchestrator (SCO) desk also shows who would have to wait if Sam protects an order.
 
 **[Try the live demo](https://holiday-rush-packing-desk.developer.iris-cloud.app/packing/)** — No sign-in required. In **Dispatch**, select **+49**, then **+50**. The waiting queue drops from 23 orders to one, then to zero. Select **Stock** to return to the original plan.
@@ -66,6 +68,27 @@ The inventory and receipt snapshot is **Friday, 11 December 2026**. The plan loo
 | +440 | 0 | 0 | 440 | 140 | 0 |
 
 The [13 original inspection rows](receiving-scenarios.csv) describe five alternative outcomes for **one line** of shipment `d9882c88-e199-4d8b-a7c6-42243814230c`. Its other lines carry 370 units of PART002 and 60 of PART015. Lot IDs, inspection outcomes, quantities per lot and expiry dates are synthetic. The importer checks the totals against the shipment line. The desk marks every preview and its simulated picks. Cases replace one another. They cannot change the actual lot, native snapshot or stored quantities.
+
+## From a plan to a pick ticket
+
+**Two minutes in Decisions.** In **Dispatch → Release impact**, select **01** (Monday, stock only). Choose **Review this plan in Decisions → New decision**, enter `Check Monday's first wave` and **Submit for review**. Each action below needs a short note.
+
+1. **Approve plan** with `Stock list checked`. Choose **Recheck & start picking** with `Begin the first wave`. There are 117 tickets, one per ready order. Each lists the customer, components, quantities, lots and expiry dates.
+2. On the first ticket, select **Exception · explain in the note**, enter `Damaged carton` and **Record result**. On the next open ticket, record **Completed as planned** with `Labels checked`. Expect 1 completed, 1 exception and 115 open. The order IDs and notes remain in **Activity**.
+3. **Leave handoff** with `Recheck the damaged carton`. Filter the queue by **Unclaimed handoffs**, open the record and **Acknowledge handoff** with `Taking the next shift`. Acknowledgment records receipt of the handoff. It leaves the exception visible under **With exceptions**.
+4. **Try a promise Sam cannot make yet.** In **Dispatch**, select plan **08**, open **Review 16 displaced orders** and prioritize only `3760cbee`. Submit and approve the 190-order plan worth $14,332.17. Its status is **conditional**. There is no start button. The 440 packs are hypothetical. Confirm the physical receipt and QA in the source system, then review a fresh stock-only plan.
+
+**Browser rehearsal.** The public demo keeps the exercise in this tab. **Reset rehearsal** or reload to discard it. It cannot read or write the local decision log. It uses the selected sample plan without contacting an approval service.
+
+![Browser rehearsal with one exception, one completed ticket and a handoff awaiting acknowledgment](docs/decision-rehearsal.png)
+
+**Local Docker installation.** Only the authenticated demo `SuperUser` can read and write the decision log. The same account submits and approves for this exercise. Each revision records the account, UTC time, action and note in IRIS. **Refresh decisions** or reopen the page to see earlier records in the same database. Use sample notes only. Recreating the database discards its history.
+
+**Local API.** Read `GET /packing/decisions` for the queue and `GET /packing/decisions/{id}` for tickets and activity. The UI sends `POST /packing/decisions` with `X-Packing-Action: decision`. Submissions carry the `planToken` from `/packing/plan` and a request ID. Later actions carry the current revision. The public service blocks these routes.
+
+**Execution boundary.** A ticket records picking instructions and an operator-reported outcome. It never reserves inventory, posts a receipt, ships an order or updates an external warehouse system. A run closes when every ticket has a result, including exceptions. Only one run may be active. The fixed sample can be replayed after closure. It is not a production stock ledger.
+
+The local server rebuilds the plan on submission, approval, start and outcome entry. A change in balances, lots or the allocation stops further picking against that review. Review the affected tickets before submitting a replacement. A version check rejects competing edits and an exact submission retry returns the existing record. See [decision rules](decisions.py). The end-to-end workflow runs the write checks in `verify-decisions.py` only on a disposable database with test fixtures enabled.
 
 ## Hand over a shift
 

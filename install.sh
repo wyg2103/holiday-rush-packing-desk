@@ -70,7 +70,7 @@ docker cp src/cls/HolidayRush/Interfaces.cls "$container:/tmp/packing-desk/Holid
 for file in Packing.Receipt.cls Packing.ReceiptCube.cls Packing.Observation.cls Packing.WeatherCube.cls Packing.API.cls \
     Packing.WeatherProduction.cls Packing.WeatherService.cls Packing.WeatherOperation.cls Packing.Dashboard.cls \
     Packing.DispatchFact.cls Packing.DispatchCube.cls Packing.StockFact.cls Packing.StockCube.cls \
-    desk.py planning.py weather.py client.py dashboard.html desk.css desk.js docs/mark.svg "$runtime/sample.json"; do
+    desk.py decisions.py planning.py weather.py client.py dashboard.html desk.css desk.js docs/mark.svg "$runtime/sample.json"; do
   docker cp "$file" "$container:/tmp/packing-desk/"
 done
 date -u +%s > "$runtime/install-start"

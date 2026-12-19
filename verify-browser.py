@@ -189,6 +189,18 @@ def run():
             click('#keepSelected')
             check("el('ready').textContent === '190' && el('keepResult').innerText.includes('+$174.97') && "
                   "el('keepMoves').innerText.includes('b27fa38f')")
+            click('#keepChoices summary')
+            for prefix in ('d2896dd4', '753c3570', '86531c91', '43e61343', 'c3c19dbb', 'bb7cbb4d'):
+                click(f'#keepList input[value^="{prefix}"]')
+            check("el('keepSelected').textContent.includes('(7)')")
+            click('#keepSelected')
+            check("el('ready').textContent === '191' && el('keepResult').innerText.includes('+$129.98')")
+            click('#keepChoices summary')
+            click('#keepList input[value^="efede0e7"]')
+            check("el('keepSelected').textContent.includes('(8)')")
+            click('#keepSelected')
+            check("el('ready').textContent === '191' && el('keepResult').innerText.includes('+$15.00') && "
+                  "el('keepMoves').textContent.includes('efede0e7')")
             click('#keepDisplaced')
             check("el('ready').textContent === '187' && el('protectTitle').innerText.includes('9 from the original') && "
                   "el('keepResult').innerText.includes('-$259.93')")
@@ -438,9 +450,89 @@ def run():
             print("Chrome checked shift actions, delivery scenarios, draft isolation, handoff text and print layout.")
             print("Chrome verified supplier filters and all ten Power BI decisions against the SCO sample.")
 
+            def create_decision(reason):
+                view('decisions')
+                check("!el('decisionNew').disabled")
+                click('#decisionNew')
+                check("!el('decisionForm').hidden")
+                script("el('decisionReason').value = " + json.dumps(reason) +
+                       "; el('decisionReason').dispatchEvent(new Event('input', {bubbles:true}))")
+                click('#decisionSubmit')
+                check("el('decisionState').textContent === 'pending' && !el('decisionDetail').hidden && "
+                      "el('decisionIntent').textContent.includes(" + json.dumps(reason) + ")")
+
+            def act(action, note, status):
+                old = script("return Number(el('decisionVersion').textContent)")
+                button = f'#decisionActions [data-action="{action}"]'
+                script("el('decisionNote').value = " + json.dumps(note) +
+                       "; el('decisionNote').dispatchEvent(new Event('input', {bubbles:true}))")
+                check("!!document.querySelector(" + json.dumps(button + ":enabled") + ")")
+                click(button)
+                check(f"Number(el('decisionVersion').textContent) === {old + 1} && "
+                      f"el('decisionState').textContent === '{status}' && "
+                      "el('decisionEvents').textContent.includes(" + json.dumps(note) + ")")
+
+            def receipt_review():
+                choose('reportPlan', '08')
+                check("el('ready').textContent === '189'")
+                click('#protectTitle')
+                click('#keepChoices summary')
+                click('#keepList input[value^="3760cbee"]')
+                click('#keepSelected')
+                check("el('ready').textContent === '190'")
+                create_decision('Check the receipt before promising delivery')
+                check("el('decisionMeta').textContent.includes('14,332.17')")
+                act('approve', 'Keep one earlier commitment', 'conditional')
+                check("!document.querySelector('#decisionActions [data-action=start]') && el('decisionTasks').hidden")
+                act('handoff', 'Verify the lot labels', 'conditional')
+                choose('decisionFilter', 'handoff')
+                check("!!el('decisionList').querySelector('button[data-id]')")
+                choose('decisionFilter', 'all')
+                act('acknowledge', 'Taking the next shift', 'conditional')
+                size(390, 845)
+                check("document.documentElement.scrollWidth <= innerWidth")
+                size(1440, 960)
+                act('cancel', 'No physical receipt yet', 'cancelled')
+                view('dispatch')
+                choose('reportPlan', '01')
+                check(stock)
+
+            if script("return el('nativeLink').hostname === 'github.com'"):
+                check("decisionRehearsal && !el('decisionReset').hidden")
+                receipt_review()
+                create_decision('Confirm the stock-only queue')
+                act('approve', 'Queue reviewed', 'approved')
+                act('start', 'Use eligible batches', 'active')
+                check("el('taskOrder').options.length === 117 && el('taskPicks').children.length > 0")
+                choose('taskOutcome', 'exception')
+                act('report', 'Inspect a damaged carton', 'active')
+                check("el('decisionExceptions').textContent === '1' && el('decisionCompleted').textContent === '0'")
+                choose('taskOutcome', 'done')
+                act('report', 'Second order checked', 'active')
+                check("el('decisionCompleted').textContent === '1'")
+                act('handoff', 'Review the damaged carton on the next shift', 'active')
+                script("el('decisionDetail').scrollIntoView()")
+                shot('decision-rehearsal')
+                click('#decisionReset')
+                check("el('decisionDetail').hidden && !el('decisionList').querySelector('button[data-id]') && "
+                      "!performance.getEntriesByType('resource').some(e => e.name.includes('/packing/decisions'))")
+                view('dispatch')
+                check(stock)
+            else:
+                view('decisions')
+                check("!decisionRehearsal && el('decisionReset').hidden && !el('decisionNew').disabled && "
+                      "!el('decisionMessage').textContent && el('decisionSource').textContent.includes('117 ready')")
+                click('#decisionNew')
+                check("!el('decisionForm').hidden && !el('decisionReason').validity.valid")
+                click('#decisionDiscard')
+                check("el('decisionForm').hidden")
+
             view('humidity')
             check("document.querySelector('#issues a').getAttribute('href').startsWith('/api/SC/scdata/v1/issues/PACK-RH-')")
             if fixtures:
+                view('dispatch')
+                receipt_review()
+                view('humidity')
                 check("document.querySelectorAll('#issues .issue').length === 10 && el('issues').textContent.includes('PACK-RH-LIVE-20261208')")
                 check("el('weather').textContent.includes('65% outdoor RH · Open-Meteo') && el('weather').textContent.includes('Stale') && "
                       "el('peak').textContent.includes('Peak across live observations 76%') && el('replay').textContent.includes('83%')")

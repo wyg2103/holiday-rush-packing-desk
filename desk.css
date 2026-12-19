@@ -125,6 +125,35 @@ details[open]>summary {margin-bottom:10px}
   .report-metrics dd {font-size:18px}
   .report-metrics>div:last-child {grid-column:span 2}
 }
+#reviewPlan {display:flex; align-items:center; gap:5px; width:fit-content; font-weight:600; margin-top:8px}
+#decisions {overflow-wrap:anywhere}
+#decisions .bar,.decision-buttons {display:flex; align-items:center; flex-wrap:wrap; gap:10px}
+.decision-intake {border-top:1px solid var(--line); padding-top:14px}
+.decision-intake a,#decisionMeta,#decisionList small {font-size:13px}
+#decisionForm,#decisionEdit,#decisionTasks {border-top:1px solid var(--line); margin-top:16px; padding-top:12px}
+#decisions :is(select,input) {display:block; margin:6px 0 12px; width:100%; font-size:14px}
+#decisions input {max-width:64ch}
+.decision-grid {display:grid; grid-template-columns:minmax(240px,28%) minmax(0,1fr); align-items:start; gap:18px}
+#decisionList {overflow:auto; max-height:65vh}
+#decisionList button {text-align:left; display:block; width:100%; margin-bottom:6px}
+#decisionList button[aria-current=true] {background:var(--pine); color:white; border-color:var(--pine)}
+#decisionList small {color:inherit; font-weight:400}
+#decisionDetail p,#decisionDraft {margin:10px 0}
+#decisionMetrics {grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); margin:16px 0}
+#decisionMetrics>div {grid-column:auto}
+.decision-callout,#decisionHandoff {background:var(--faint); border-left:3px solid var(--teal); padding:10px 14px}
+#decisionHandoff {background:var(--peach); border-color:var(--warm)}
+#taskPicks,#decisionEvents {padding-left:22px; font-size:14px}
+#decisionEvents li {padding:6px 0; border-top:1px solid var(--line)}
+#decisionEvents small {display:block; margin-top:2px}
+#decisionEvents {max-height:300px; overflow:auto; margin-bottom:0}
+@media (max-width:1000px) {
+  nav {overflow-x:auto; min-width:0; gap:15px}
+}
+@media (max-width:760px) {
+  .decision-grid {display:block}
+  #decisionList {max-height:175px}
+}
 #handoff {padding-block:15px; overflow-wrap:anywhere}
 #handoff>summary {font-size:15px}
 #handoffSheet {font-size:14px}

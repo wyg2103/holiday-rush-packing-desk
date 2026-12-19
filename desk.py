@@ -352,18 +352,23 @@ def brief(day=None):
                 items=products, **weather_state())
 
 
+def reviewed_plan(day, scenario, protect):
+    from decisions import annotate
+    ship = ship_date(day)
+    if isinstance(ship, dict):
+        return ship
+    source = json.loads(iris.gref("^PackingDesk")["planning"])
+    stock = inventory()
+    return annotate(dispatch_plan(source, stock, ship, scenario, protect), stock)
+
+
 def dispatch(action, value, day, protect=""):
     if action == "lot":
         answer = eligible_lot(value, day)
     elif action == "holds":
         answer = held_lots(value, day)
     elif action == "plan":
-        ship = ship_date(day)
-        if isinstance(ship, dict):
-            answer = ship
-        else:
-            source = json.loads(iris.gref("^PackingDesk")["planning"])
-            answer = dispatch_plan(source, inventory(), ship, value, protect)
+        answer = reviewed_plan(day, value, protect)
     elif action == "alerts":
         answer = active_alerts(value, day)
     elif action == "weather":

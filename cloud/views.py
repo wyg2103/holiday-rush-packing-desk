@@ -22,6 +22,7 @@ adapt("dashboard.html", [
     ('<p id="call"', '<p class="muted">On-time rates are SCO Business KPI snapshots from the fixed contest receipts.</p><p id="call"'),
 ])
 adapt("desk.js", [
+    ("const decisionRehearsal = false;", "const decisionRehearsal = true;"),
     ("/api/SC/scbi/v1/kpi/values/", "kpi/"),
     ("/api/SC/scdata/v1/issues/", "issues/"),
     ("Reading six native Business KPIs", "Reading six saved Business KPIs"),

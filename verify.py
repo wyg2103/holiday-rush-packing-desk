@@ -192,6 +192,9 @@ if os.environ.get("PACKING_CI_FIXTURES") == "1":
     assert ingest(True) == first
     assert request(issue_path)["status"] == native["status"] and issue_count(demo_uid) == 1
 
+    import runpy
+    runpy.run_path(os.path.join(os.path.dirname(__file__), "verify-decisions.py"), run_name="__main__")
+
 auth = base64.b64encode((os.environ.get("PACKING_USER","SuperUser")+":"+os.environ["PACKING_PASSWORD"]).encode()).decode()
 with urllib.request.urlopen(urllib.request.Request(BASE+"/packing/",headers={"Authorization":"Basic "+auth})) as res:
     html = res.read().decode()

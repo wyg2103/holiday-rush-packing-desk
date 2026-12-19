@@ -220,12 +220,19 @@ def check_protection(stock, day, orders, eligible):
     first = "33735183-9ff2-45e1-9060-dcd002153c5d"
     second = "3760cbee-dbec-426d-b4cf-cfc5b3079987"
     assert {first, second} <= displaced
+    # Match the guide's short labels to full order IDs without guessing a suffix.
+    chosen = []
+    for prefix in ("3760cbee", "d2896dd4", "753c3570", "86531c91", "43e61343", "c3c19dbb", "bb7cbb4d", "efede0e7"):
+        match, = [key for key in displaced if key.startswith(prefix)]
+        chosen.append(match)
     for choice, protected, ready, cents, lost in [
         (first, {first}, 188, 1403224, 15),
         (second, {second}, 190, 1433217, 15),
         (second + "," + first, {first, second}, 188, 1411722, 14),
         ("displaced", displaced, 187, 1389727, 9),
         ("ready", original, 186, 1350234, 0),
+        (",".join(chosen[:7]), set(chosen[:7]), 191, 1428718, None),
+        (",".join(chosen), set(chosen), 191, 1417220, None),
     ]:
         plan = request(url + "&" + urlencode(dict(protect=choice)))
         assert plan["scenario"] == "full" and plan["inventory"] == stock["inventory"]
@@ -234,7 +241,12 @@ def check_protection(stock, day, orders, eligible):
         audit(plan, queued, day, eligible, FULL_LOTS)
         check_changes(stock, plan)
         actual = ready_ids(plan)
-        assert protected <= actual and len(original - actual) == lost
+        assert protected <= actual
+        if lost is None:
+            # The guide measures these two trades against the default receipt, not stock.
+            assert actual - usual == protected and len(usual - actual) == len(protected) - 2
+        else:
+            assert len(original - actual) == lost
         assert (plan["ready"], plan["readyCents"]) == (ready, cents), choice
         comparison = plan["protection"]
         assert comparison["defaultReady"] == default["ready"]
@@ -255,7 +267,7 @@ def check_protection(stock, day, orders, eligible):
         else:
             raise AssertionError(f"Unexpectedly accepted {path}")
     assert request(url) == default and request(f"/packing/plan?shipDate={day}") == stock
-    print("Verified five protection previews, earlier-order displacement, lot picks and unchanged defaults.")
+    print("Verified seven protection previews, both 191-order values, displaced orders, picks and unchanged defaults.")
 
 
 def check_inbound(db, plan, day, orders, eligible):

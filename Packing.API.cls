@@ -10,6 +10,9 @@ XData UrlMap
   <Route Url="/warehouse" Method="GET" Call="Warehouse"/>
   <Route Url="/brief" Method="GET" Call="Brief"/>
   <Route Url="/plan" Method="GET" Call="Plan"/>
+  <Route Url="/decisions" Method="GET" Call="Decisions"/>
+  <Route Url="/decisions/:id" Method="GET" Call="Decision"/>
+  <Route Url="/decisions" Method="POST" Call="ChangeDecision"/>
   <Route Url="/alerts" Method="GET" Call="Alerts"/>
   <Route Url="/readings" Method="GET" Call="Readings"/>
   <Route Url="/interfaces" Method="GET" Call="Interfaces"/>
@@ -74,6 +77,71 @@ ClassMethod Plan() As %Status
         }
     }
     quit ..Result(..Dispatch("plan",$get(%request.Data("scenario",1),"stock"),day,protect))
+}
+
+ClassMethod Decisions() As %Status
+{
+    quit ..DecisionReply("list","")
+}
+
+ClassMethod Decision(id As %String) As %Status
+{
+    quit ..DecisionReply("get",id)
+}
+
+ClassMethod ChangeDecision() As %Status
+{
+    if ($get(%request.CgiEnvs("HTTP_X_PACKING_ACTION"))'="decision") {
+        set %response.Status="403 Forbidden"
+        quit $$$OK
+    }
+    set body=%request.Content.Read(8193)
+    if ($length(body)>8192)||('%request.Content.AtEnd) {
+        set %response.Status="413 Payload Too Large"
+        quit $$$OK
+    }
+    quit ..DecisionReply("change",body)
+}
+
+ClassMethod DecisionReply(operation As %String, value As %String(MAXLEN = 8192)) As %Status [ Private ]
+{
+    set %response.ContentType="application/json"
+    do %response.SetHeader("Cache-Control","no-store")
+    // Only the authenticated local installer account may use the sample log.
+    if $zconvert($username,"U")'="SUPERUSER" {
+        set %response.Status="403 Forbidden"
+        write "{""error"":""forbidden""}"
+        quit $$$OK
+    }
+    // One warehouse. Readers must see the task set, summary and audit event together.
+    lock +^PackingDecisionLock:5
+    if '$test {
+        set %response.Status="503 Service Unavailable"
+        write "{""error"":""decision_busy""}"
+        quit $$$OK
+    }
+    try {
+        set result=..DecisionStore(operation,value,$username)
+    } catch err {
+        lock -^PackingDecisionLock
+        throw err
+    }
+    lock -^PackingDecisionLock
+    if $extract(result,1,9)="{""error"":" {
+        set data=##class(%DynamicObject).%FromJSON(result)
+        set %response.Status=$select(data.error="not_found":"404 Not Found",data.error["invalid":"400 Bad Request",1:"409 Conflict")
+    }
+    write result
+    quit $$$OK
+}
+
+ClassMethod DecisionStore(operation As %String, value As %String(MAXLEN = 8192), actor As %String) As %String(MAXLEN = 3641144) [ Language = python ]
+{
+    import sys
+    if "/tmp/packing-desk" not in sys.path:
+        sys.path.insert(0, "/tmp/packing-desk")
+    import decisions
+    return decisions.serve(operation, value, actor)
 }
 
 ClassMethod Alerts() As %Status

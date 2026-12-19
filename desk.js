@@ -51,21 +51,22 @@ async function nativeValue(name) {
 let trafficVersion = 0;
 function showView() {
   const key = location.hash.slice(1);
-  const view = ['inventory','suppliers','humidity','interfaces'].includes(key) ? key : 'dispatch';
+  const view = ['decisions','inventory','suppliers','humidity','interfaces'].includes(key) ? key : 'dispatch';
   for (const section of document.querySelectorAll('[data-view]')) section.hidden = section.dataset.view !== view;
   for (const a of document.querySelectorAll('nav a')) {
     if (a.hash === '#' + view) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
-  text('title', {dispatch:'Dispatch plan', inventory:'Inventory & picking',
+  text('title', {dispatch:'Dispatch plan', decisions:'Decision center', inventory:'Inventory & picking',
                  suppliers:'Supplier history',humidity:'Humidity watch',interfaces:'Production messages'}[view]);
   if (view === 'interfaces') refreshTraffic();
+  el('metrics').hidden = document.querySelector('.headline .controls').hidden = view === 'decisions';
+  if (view === 'decisions') refreshDecisions();
   if (baseline) renderReadiness();
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', showView);
 let baseline, current, supplierStats;
-showView();
 let filter = 'waiting', page = 0;
 const pageSize = 8;
 
@@ -688,6 +689,7 @@ el('handoffPrint').addEventListener('click', () => {
 
 function renderPlan(plan, selection='') {
   current = plan;
+  setDecisionSource(plan, selection);
   text('total', fmt(plan.total));
   text('basketCount', fmt(plan.baskets) + ' baskets still to ship');
   const earlier = plan.orders.filter(o => o.due < plan.day).length;
@@ -713,6 +715,7 @@ async function preview(key, protect='') {
   const base = baseline;
   const reviewing = protect || (current?.protection && current.scenario === key);
   current = null;
+  setDecisionSource(null);
   el('status').className = '';
   text('status','');
   text('impact','Calculating an inspection scenario…');
@@ -1238,6 +1241,7 @@ function resetPlan() {
   ++planVersion;
   ++pickVersion;
   current = baseline = selectedLine = null;
+  setDecisionSource(null);
   el('handoff').hidden = el('reportSummary').hidden = true;
   el('labelChecks').replaceChildren();
   el('planArea').hidden = true;
@@ -1327,6 +1331,287 @@ async function load() {
   }
 }
 
+// The public build switches this literal when assembling its assets. A rehearsal
+// never opens the private API and is discarded when the document unloads.
+const decisionRehearsal = false;
+const rehearsals = new Map();
+const decisionLabels = {
+  approve:'Approve plan', reject:'Reject', cancel:'Cancel plan', start:'Recheck & start picking',
+  report:'Record result', handoff:'Leave handoff', acknowledge:'Acknowledge handoff',
+  submit:'Submit', stale:'Stop work'
+};
+let sourcePriority = '', draftId = '', selectedDecision = null, decisionRows = [], decisionBusy = false;
+let decisionReady = false;
+text('decisionMode',decisionRehearsal ? 'Browser rehearsal · Sample data' : 'Local workspace · Saved in IRIS');
+text('decisionScope', (decisionRehearsal ?
+  'Try approvals and handoffs in this tab. Reset or reload to clear the rehearsal. ' :
+  'This sample records actions under your signed-in account. ') +
+  'Only stock plans can produce pick tickets. No stock is reserved, received or shipped.');
+el('decisionReset').hidden = !decisionRehearsal;
+
+function rehearse(command) {
+  const {action, note, order, outcome} = command;
+  let record = rehearsals.get(command.id);
+  if (action === 'submit') {
+    record = {id:'D'+String(rehearsals.size+1).padStart(6,'0'), day:current.day, scenario:current.scenario,
+      protect:command.protect, reason:command.reason, ready:current.ready, readyCents:current.readyCents,
+      changes:current.changes, protection:current.protection, status:'pending', version:0, actor:'Visitor',
+      completed:0, exceptions:0, tasks:[], events:[], handoff:null, source:current};
+    rehearsals.set(record.id,record);
+  } else {
+    if (record.version !== command.version || !record.actions.includes(action)) throw Error('stale_decision');
+    if (action === 'approve') record.status = record.scenario === 'stock' ? 'approved' : 'conditional';
+    if (action === 'reject') record.status = 'rejected';
+    if (action === 'cancel') record.status = 'cancelled';
+    if (action === 'start') {
+      if ([...rehearsals.values()].some(r => r.status === 'active')) throw Error('run_active');
+      record.tasks = record.source.orders.filter(r => !Object.keys(r.missing).length).map(r =>
+        ({order:r.order, customer:r.customer, picks:r.picks, status:'open', note:''}));
+      record.status = 'active';
+    }
+    if (action === 'report') {
+      const task = record.tasks.find(t => t.order === order && t.status === 'open');
+      if (!task) throw Error('task_closed');
+      task.note = note;
+      task.status = outcome;
+      if (outcome === 'done') record.completed++;
+      else record.exceptions++;
+      if (record.completed + record.exceptions === record.tasks.length) record.status = 'closed';
+    }
+    if (action === 'handoff') record.handoff = {note,acknowledged:false};
+    if (action === 'acknowledge') record.handoff.acknowledged = true;
+  }
+  record.version++;
+  record.updated = new Date().toISOString();
+  record.events.push({action,actor:'Visitor',at:record.updated,note:note || record.reason,order,outcome});
+  record.actions = {pending:['approve','reject','cancel'],approved:['start','cancel'],
+    conditional:['cancel'],active:['report']}[record.status] || [];
+  record.actions.push(record.handoff && !record.handoff.acknowledged ? 'acknowledge' : 'handoff');
+  return record;
+}
+
+function decisionSummary(plan) {
+  const protectedCount = plan.protection?.protectedOrders.length;
+  const strategy = protectedCount ? protectedCount + ' prioritized' :
+    plan.protect ? 'Protected priority' : 'Default priority';
+  return dayLabel(plan.day) + ' · ' + (plan.scenario === 'stock' ? 'Stock only' : 'Preview: ' + plan.scenario) +
+    ' · ' + strategy + ' · ' + fmt(plan.ready) + ' ready · ' + money(plan.readyCents);
+}
+
+function setDecisionSource(plan, selection='') {
+  sourcePriority = selection;
+  draftId = '';
+  el('decisionForm').hidden = true;
+  text('decisionSource',plan ? decisionSummary(plan) : 'Select a valid plan in Dispatch.');
+  decisionReady = !!plan?.ready;
+  el('decisionNew').disabled = decisionBusy || !decisionReady;
+}
+
+function showDecisionQueue() {
+  const filter = el('decisionFilter').value;
+  const list = el('decisionList');
+  list.replaceChildren();
+  for (const item of decisionRows) {
+    if (filter === 'exceptions' ? !item.exceptions :
+        filter === 'handoff' ? !item.handoff || item.handoff.acknowledged :
+        filter !== 'all' && filter !== item.status) continue;
+    const button = node('button',item.id + ' · ' + item.status);
+    button.type = 'button';
+    button.dataset.id = item.id;
+    if (selectedDecision?.id === item.id) button.setAttribute('aria-current','true');
+    button.append(node('br'),node('small',dayLabel(item.day) + ' · ' + item.ready + ' ready' +
+      (item.handoff && !item.handoff.acknowledged ? ' · Handoff' : '') +
+      (item.exceptions ? ' · ' + item.exceptions + (item.exceptions === 1 ? ' exception' : ' exceptions') : '')));
+    button.onclick = () => refreshDecisions(item.id);
+    list.append(button);
+  }
+  if (!list.childElementCount) list.append(node('p','No matching decisions.','muted'));
+}
+
+function renderTicket() {
+  const task = selectedDecision.tasks.find(t => t.order === el('taskOrder').value);
+  el('taskResult').hidden = task.status !== 'open' || !selectedDecision.actions.includes('report');
+  el('taskOutcome').value = 'done';
+  el('decisionNote').value = '';
+  const report = el('decisionActions').querySelector('[data-action="report"]');
+  if (report) report.hidden = el('taskResult').hidden;
+  text('taskDetails',task.order + ' · ' + task.status + (task.note ? ' · ' + task.note : ''));
+  el('taskPicks').replaceChildren(...task.picks.map(p =>
+    node('li',fmt(p.units) + ' × ' + p.item + ' · Lot ' + p.lot + ' · Expires ' + dayLabel(p.expires))));
+}
+
+function renderRecord(record) {
+  selectedDecision = record;
+  el('decisionDetail').hidden = !record;
+  el('decisionEmpty').hidden = !!record;
+  showDecisionQueue();
+  if (!record) return;
+  text('decisionId',record.id);
+  text('decisionState',record.status);
+  text('decisionVersion',record.version);
+  text('decisionMeta',decisionSummary(record) + ' · Submitted by ' + record.actor);
+  text('decisionIntent',record.reason);
+  text('decisionGuidance',{
+    pending:record.scenario === 'stock' ? 'Check priorities and available stock before approval.' :
+      'Conditional only. An assumed inspection cannot create picking work.',
+    conditional:'Waiting for receipt and inspection. Submit a fresh stock plan once the lots are available.',
+    approved:'Ready for a stock recheck. Only one picking run can be active at a time.',
+    active:'Inspect the lots on each ticket. Record a result per order and hand off any exceptions.',
+    closed:'Every order has a reported result. Check exceptions before closing the shift.',
+    stale:'Stop work. The plan changed. Refresh Dispatch and submit a new decision.',
+    rejected:'No picking work issued. Review the reason below.',
+    cancelled:'This plan has been withdrawn.'
+  }[record.status]);
+  const movement = record.changes;
+  const change = record.protection;
+  text('decisionImpact',(movement ? movement.newlyReady + ' newly ready · ' + movement.backToWaiting +
+    ' now waiting vs. stock. ' : '') + (change ? 'Priority over default: ' +
+    signed(record.ready - change.defaultReady) + ' orders · ' + money(record.readyCents - change.defaultReadyCents) +
+    ' · Prioritized ' + change.protectedOrders.map(id => id.slice(0,8)).join(', ') +
+    ' · Displaced ' + (change.movedOut.map(id => id.slice(0,8)).join(', ') || 'none') + '.' : ''));
+  const open = record.tasks.filter(t => t.status === 'open');
+  el('decisionMetrics').replaceChildren(metric('Planned orders',record.ready),metric('Open tickets',open.length),
+    metric('Completed',record.completed,fmt(record.completed),'decisionCompleted'),
+    metric('Exceptions',record.exceptions,fmt(record.exceptions),'decisionExceptions'));
+  const handoff = record.handoff;
+  el('decisionHandoff').hidden = !handoff;
+  if (handoff) text('decisionHandoff',(handoff.acknowledged ? 'Received' : 'Awaiting acknowledgment') +
+    ' · ' + handoff.note);
+  el('decisionActions').replaceChildren(...record.actions.map(action => {
+    const button = node('button',decisionLabels[action],
+      ['approve','start','report'].includes(action) ? 'primary' : '');
+    button.type = 'button';
+    button.dataset.action = action;
+    button.onclick = () => applyDecision(record,action);
+    return button;
+  }));
+  el('decisionEdit').hidden = !record.actions.length;
+  el('decisionNote').value = '';
+  el('decisionTasks').hidden = !record.tasks.length;
+  if (record.tasks.length) {
+    const tickets = [...open,...record.tasks.filter(t => t.status === 'exception'),...record.tasks.filter(t => t.status === 'done')];
+    el('taskOrder').replaceChildren(...tickets.map(t =>
+      new Option(t.order.slice(0,8) + ' · ' + t.customer + ' · ' + t.status,t.order)));
+    renderTicket();
+  }
+  el('decisionEvents').replaceChildren(...record.events.slice().reverse().map(e => {
+    const entry = node('li',(decisionLabels[e.action] || e.action) +
+      (e.order ? ' · ' + e.order.slice(0,8) + ' · ' + e.outcome : '') + ' — ' + e.note);
+    entry.append(node('small',e.actor + ' · ' + e.at));
+    return entry;
+  }));
+}
+
+function decisionError(message='') {
+  el('decisionMessage').className = message ? 'fail' : '';
+  text('decisionMessage',message);
+}
+function decisionLock(busy) {
+  decisionBusy = busy;
+  for (const field of el('decisions').querySelectorAll('input,button,select')) field.disabled = busy;
+  el('decisionNew').disabled = busy || !decisionReady;
+}
+
+async function refreshDecisions(id=selectedDecision?.id) {
+  if (decisionBusy) return;
+  decisionLock(true);
+  decisionError();
+  try {
+    decisionRows = decisionRehearsal ? [...rehearsals.values()].reverse() : (await read('decisions')).items;
+    const chosen = decisionRows.find(row => row.id === id) || decisionRows[0];
+    renderRecord(!chosen ? null : decisionRehearsal ? chosen : await read('decisions/' + encodeURIComponent(chosen.id)));
+  } catch (err) {
+    decisionRows = [];
+    renderRecord(null);
+    decisionError('Cannot load decisions. Refresh to retry. ' + err.message);
+  } finally {
+    decisionLock(false);
+  }
+}
+
+async function saveDecision(command) {
+  if (decisionBusy) return;
+  decisionLock(true);
+  decisionError();
+  try {
+    let record;
+    if (decisionRehearsal) record = rehearse(command);
+    else {
+      const res = await fetch('decisions',{method:'POST',headers:{'Content-Type':'application/json',
+        'X-Packing-Action':'decision'},body:JSON.stringify(command),signal:AbortSignal.timeout(20000)});
+      record = await res.json();
+      if (!res.ok || record.error) throw Error(record.error || 'HTTP ' + res.status);
+    }
+    el('decisionForm').hidden = true;
+    draftId = '';
+    el('decisionFilter').value = 'all';
+    decisionRows = [record,...decisionRows.filter(r => r.id !== record.id)];
+    renderRecord(record);
+  } catch (err) {
+    if (['stale_plan','decision_conflict','task_conflict'].includes(err.message)) {
+      renderRecord(null);
+      if (err.message === 'stale_plan') setDecisionSource(null);
+    }
+    const hint = err.message === 'stale_plan' ? 'Stop work. Refresh the warehouse in Dispatch before submitting a new plan.' :
+      err.message === 'run_active' ? 'Finish the active picking run first.' :
+      'Refresh decisions to check the latest state before trying again.';
+    decisionError('Action not confirmed · ' + err.message + '. ' + hint);
+    el('decisionMessage').scrollIntoView({block:'nearest'});
+  } finally {
+    decisionLock(false);
+  }
+}
+
+function checkedNote(field) {
+  const value = el(field).value.trim();
+  if (!/^[ -~]{1,240}$/.test(value)) {
+    decisionError('Enter 1–240 printable English characters without line breaks.');
+    el(field).focus();
+    return '';
+  }
+  return value;
+}
+
+function applyDecision(record,action) {
+  const note = checkedNote('decisionNote');
+  if (!note) return;
+  const command = {action,id:record.id,version:record.version,note};
+  if (action === 'report') {
+    command.order = el('taskOrder').value;
+    command.outcome = el('taskOutcome').value;
+  }
+  saveDecision(command);
+}
+
+el('decisionFilter').onchange = showDecisionQueue;
+el('taskOrder').onchange = renderTicket;
+el('decisionRefresh').onclick = () => refreshDecisions();
+el('decisionReset').onclick = () => {
+  if (!decisionRehearsal) return;
+  rehearsals.clear();
+  decisionRows = [];
+  el('decisionFilter').value = 'all';
+  setDecisionSource(current,sourcePriority);
+  renderRecord(null);
+  decisionError();
+};
+el('decisionNew').onclick = () => {
+  if (draftId) return el('decisionReason').focus();
+  draftId = crypto.randomUUID();
+  text('decisionDraft',current.scenario === 'stock' ? 'Submit the orders ready on sample stock for review.' :
+    'Conditional plan only. Simulated lots cannot be picked.');
+  el('decisionReason').value = '';
+  el('decisionForm').hidden = false;
+  el('decisionReason').focus();
+};
+el('decisionDiscard').onclick = () => setDecisionSource(current,sourcePriority);
+el('decisionForm').onsubmit = event => {
+  event.preventDefault();
+  const reason = checkedNote('decisionReason');
+  if (reason && draftId && current) saveDecision({action:'submit',requestId:draftId,
+    day:current.day,scenario:current.scenario,protect:sourcePriority,reason,planToken:current.planToken});
+};
+
 el('pick').addEventListener('submit',pick);
 el('item').addEventListener('change',() => pick());
 el('day').addEventListener('change',() => loadDay());
@@ -1334,4 +1619,5 @@ el('refresh').addEventListener('click',() => {
   if (location.hash === '#interfaces') refreshTraffic();
   load();
 });
+showView();
 load();

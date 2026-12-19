@@ -27,6 +27,7 @@
     </a>
     <nav aria-label="Warehouse sections">
       <a href="#dispatch" aria-current="page">Dispatch</a>
+      <a href="#decisions">Decisions</a>
       <a href="#inventory">Inventory</a>
       <a href="#suppliers">Suppliers</a>
       <a href="#humidity">Humidity <span id="openBadge" hidden></span></a>
@@ -108,6 +109,7 @@
           </div>
         </div>
         <small id="reportHint">Compare with stock on the same ship date. Choosing a plan resets order protection.</small>
+        <a href="#decisions" id="reviewPlan">Review this plan in Decisions <svg><use href="#arrow"/></svg></a>
       </article>
       <details class="panel" id="handoff" hidden>
         <summary>Shift handoff · Record a supplier call and share the next steps</summary>
@@ -201,6 +203,89 @@
         <div class="bar pagination"><small id="pageNote"></small><div><button id="prev">Previous</button> <button id="next">Next</button></div></div>
       </article>
       <details class="panel" id="gaps"><summary>Material requirements &amp; inbound evidence</summary><div id="materials"></div></details>
+    </div>
+  </section>
+  <section data-view="decisions" id="decisions" hidden aria-label="Decision center">
+    <article class="panel">
+      <div class="bar">
+        <span class="kicker" id="decisionMode"></span>
+        <div class="decision-buttons">
+          <button type="button" id="decisionReset" hidden>Reset rehearsal</button>
+          <button type="button" id="decisionRefresh">Refresh decisions</button>
+        </div>
+      </div>
+      <p id="decisionScope"></p>
+      <div class="bar decision-intake">
+        <div>
+          <strong>Current dispatch plan</strong>
+          <p id="decisionSource">Loading plan…</p>
+          <a href="#dispatch">Change the date, receipt or priority in Dispatch</a>
+        </div>
+        <button type="button" class="primary" id="decisionNew" disabled>New decision</button>
+      </div>
+      <form id="decisionForm" hidden>
+        <p id="decisionDraft"></p>
+        <label for="decisionReason">Why choose this plan?</label>
+        <input id="decisionReason" required maxlength="240" pattern="[ -~]+" autocomplete="off"
+               placeholder="For example, protect a delivery promised last week">
+        <div class="decision-buttons">
+          <button type="submit" class="primary" id="decisionSubmit">Submit for review</button>
+          <button type="button" id="decisionDiscard">Discard draft</button>
+        </div>
+      </form>
+    </article>
+    <p role="status" id="decisionMessage"></p>
+    <div class="decision-grid">
+      <aside class="panel">
+        <label for="decisionFilter">Decision queue</label>
+        <select id="decisionFilter">
+          <option value="all">All decisions</option>
+          <option value="pending">Awaiting approval</option>
+          <option value="approved">Ready to start</option>
+          <option value="conditional">Awaiting receipt</option>
+          <option value="active">Picking in progress</option>
+          <option value="stale">Stopped · plan changed</option>
+          <option value="exceptions">With exceptions</option>
+          <option value="handoff">Unclaimed handoffs</option>
+          <option value="closed">Closed runs</option>
+        </select>
+        <div id="decisionList"></div>
+      </aside>
+      <article class="panel">
+        <p id="decisionEmpty">Choose a decision or submit the current plan for review.</p>
+        <div id="decisionDetail" hidden>
+          <div class="bar">
+            <h2>Decision <span id="decisionId"></span></h2>
+            <span id="decisionState" class="badge"></span>
+          </div>
+          <p id="decisionMeta" class="muted"></p>
+          <p id="decisionIntent"></p>
+          <dl id="decisionMetrics" class="report-metrics"></dl>
+          <p id="decisionImpact"></p>
+          <p class="decision-callout" id="decisionGuidance"></p>
+          <p id="decisionHandoff" hidden></p>
+          <div id="decisionTasks" hidden>
+            <label for="taskOrder">Pick ticket · order and customer</label>
+            <select id="taskOrder"></select>
+            <p id="taskDetails"></p>
+            <ul id="taskPicks"></ul>
+            <div id="taskResult" hidden>
+              <label for="taskOutcome">Observed result</label>
+              <select id="taskOutcome">
+                <option value="done">Completed as planned</option>
+                <option value="exception">Exception · explain in the note</option>
+              </select>
+            </div>
+          </div>
+          <div id="decisionEdit">
+            <label for="decisionNote">Action or handoff note · required</label>
+            <input id="decisionNote" maxlength="240" required autocomplete="off" placeholder="Explain the action or leave instructions for the next shift">
+            <div class="decision-buttons" id="decisionActions"></div>
+          </div>
+          <h3>Activity · revision <span id="decisionVersion"></span></h3>
+          <ol id="decisionEvents" reversed></ol>
+        </div>
+      </article>
     </div>
   </section>
   <section data-view="inventory" hidden aria-label="Inventory">

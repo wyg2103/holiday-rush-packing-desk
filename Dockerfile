@@ -8,7 +8,7 @@ COPY Packing.Install.cls Packing.Receipt.cls Packing.ReceiptCube.cls Packing.Obs
 COPY Packing.WeatherProduction.cls Packing.WeatherService.cls Packing.WeatherOperation.cls Packing.Dashboard.cls ./
 COPY Packing.DispatchFact.cls Packing.DispatchCube.cls Packing.StockFact.cls Packing.StockCube.cls ./
 COPY src/cls/HolidayRush/Interfaces.cls HolidayRush.Interfaces.cls
-COPY desk.py planning.py weather.py client.py install-kpis.py dashboard.html desk.css desk.js docs/mark.svg ./
+COPY desk.py decisions.py planning.py weather.py client.py install-kpis.py dashboard.html desk.css desk.js docs/mark.svg ./
 COPY cloud/ /opt/packing/
 RUN python3 -B /opt/packing/views.py && chown -R irisowner:irisowner /tmp/packing-desk
 USER irisowner
