@@ -2,12 +2,12 @@
 
 **TL;DR** — On Monday, Sam can pack **117 of 140 orders**. The other 23 have **$1,974.58** outstanding. Call Cocoa Ridge about the overdue candy canes. If 50 packs arrive and pass inspection, all 140 orders fit. Until then, Sam can issue 117 pick tickets from stock and hand off exceptions in **Decisions**.
 
-**[Try the live demo](https://holiday-rush-packing-desk.developer.iris-cloud.app/packing/)** · **[Watch the packing walkthrough (4:30)](https://youtu.be/Jj5cEBJjWJU)** · **[Install locally](https://github.com/wyg2103/holiday-rush-packing-desk#start-from-a-clean-clone)**
+**[Try the live demo](https://holiday-rush-packing-desk.developer.iris-cloud.app/packing/)** · **[Watch the packing walkthrough (4:30)](https://youtu.be/n92KvgAYaZk)** · **[Install locally](https://github.com/wyg2103/holiday-rush-packing-desk#start-from-a-clean-clone)**
 
 1. **Check the last pack.** In **Dispatch**, select **+49**, then **+50**. One order still waits at +49. The 50th pack clears the queue. Under **Set a quantity or inspect lots**, choose **Test short date**. One pack expires on day 21, so one order waits again.
 2. **Start with stock.** In **Release impact**, select **01 · 14 Dec · Stock only**. Choose **Review this plan in Decisions**. [Try the two-minute picking exercise](https://github.com/wyg2103/holiday-rush-packing-desk#from-a-plan-to-a-pick-ticket) to flag a damaged carton and acknowledge the handoff. A simulated receipt cannot start picking.
 
-The live demo uses InterSystems Supply Chain Orchestrator (SCO) sample data without sign-in. Reloading clears the browser rehearsal. The local Docker installation saves decision history in IRIS. Neither mode reserves stock or ships orders. The 4:30 walkthrough follows Sam from the first supplier call to the damaged carton. All shorter recordings are optional earlier examples.
+The live demo uses InterSystems Supply Chain Orchestrator (SCO) sample data without sign-in. Reloading clears the browser rehearsal. The local Docker installation saves decision history in IRIS. Neither mode reserves stock or ships orders. The 4:30 walkthrough follows Sam from the first supplier call to the damaged carton. The earlier recordings are optional.
 
 ![Dispatch plan showing the Monday stock shortfall and the receipt simulator](docs/dispatch.png)
 
@@ -15,11 +15,11 @@ The live demo uses InterSystems Supply Chain Orchestrator (SCO) sample data with
 
 **Four screenshots** · [Supplier calls](docs/supplier-calls.png) · [Release impact](docs/release-impact.png) · [Order protection](docs/order-protection.png) · [Shift handoff](docs/shift-handoff.png)
 
-**Optional Power BI report** · [Download the earlier two-page snapshot (.pbix)](https://github.com/wyg2103/holiday-rush-packing-desk/releases/download/power-bi-snapshot-2026-12-11/Holiday-Rush-Packing-Desk.pbix) · [Supplier preview](docs/bi-supplier.png) · [Release preview](docs/bi-release.png) · [Order protection preview](docs/bi-protection.png)
+**Optional Power BI report** · [Download the three-page report (.pbix)](https://github.com/wyg2103/holiday-rush-packing-desk/releases/download/power-bi-priorities-2026-12-20/Holiday-Rush-Packing-Desk.pbix) · [Supplier preview](docs/bi-supplier.png) · [Release preview](docs/bi-release.png) · [Order protection preview](docs/bi-protection.png)
 
-Open the snapshot in Power BI Desktop on Windows and **skip Refresh**. It includes supplier calls and ten preset plans at default priority for the 11 December 2026 sample. No sign-in or SCO installation is needed. For interactive protection choices without Power BI, use **Dispatch → Release impact** in the live demo.
+Open the file in Power BI Desktop on Windows and **skip Refresh**. The 11 December 2026 sample is already loaded. Explore six suppliers, ten plans and eight priority choices without signing in or starting SCO.
 
-The [Power BI source project](power-bi/README.md) adds a third page, **Order protection**, for plan **08**. Compare eight fixed choices there or choose individual orders in the browser. The earlier download and the Power BI segment at 2:02 in the main film use the two-page report. Follow the project guide for a fresh import from SCO.
+On page 3, **Order protection**, compare priority **03** (190 ready) with **07** (191 ready). The 190-order choice covers $44.99 more in open balances. To choose individual orders, use **Dispatch → Release impact** in the live demo. For a fresh import from SCO, follow the [Power BI project guide](power-bi/README.md).
 
 ## Start from a clean clone
 
@@ -183,7 +183,7 @@ With the same 440 packs on 23 December, Sam can get **191 orders** ready by prot
 
 **Before dispatch.** If Sam must ship `b27fa38f`, keep the default plan. All three previews delay it. If the team chooses the seven-order plan, check the departure date. All seven protected orders use stock expiring on 14 January 2027. On 24 December that stock has only 21 days left and no longer qualifies.
 
-**Repeat the comparison in [Power BI Desktop](power-bi/README.md).** Follow the guide to start the local adapter, open [Packing.pbip](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/power-bi/Packing.pbip) from the complete project folder and import the SCO sample.
+**Repeat the comparison in [Power BI Desktop](power-bi/README.md).** Use the offline report above and skip Refresh. For a fresh import, start the local adapter, open [Packing.pbip](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/power-bi/Packing.pbip) from the complete project folder and import the SCO sample.
 
 1. **Supplier calls** keeps all six suppliers in the delivery ranking when you filter the inbound lines. Compare Prairie Crunch with Cocoa Ridge to see why the lowest historical rate and the first call differ.
 2. **Release impact** compares ten preset plans across three ship dates. Three are stock baselines. Compare plans **07** and **08** for 23 December. Within each action group, orders follow the browser queue by ship date, requested delivery date and full order ID.
@@ -339,7 +339,7 @@ The application and original QA scenarios are [MIT licensed](LICENSE). The [star
 | Bonus Title | Proof | Added |
 | --- | --- | :---: |
 | Build Your Own Dataset | [Original QA lots](receiving-scenarios.csv) are [matched to line 30 of the official sample shipment](prepare.py) and drive the [five independently checked outcomes](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-plan.py). Select **+49**, **+50** and **Test short date** to reproduce the change. | + |
-| Business Intelligence Visualization | [Open the three-page project](power-bi/README.md) and import SCO data through the [read-only adapter](power-bi/serve_sco.py). Find [Cocoa Ridge line 30](docs/bi-supplier.png), check why [plan 08](docs/bi-release.png) displaces 16 orders and compare priorities 03 and 07 in [Order protection](docs/bi-protection.png). [Verify ten plans and eight priorities](power-bi/verify_consistency.py) or [compare in a browser](https://holiday-rush-packing-desk.developer.iris-cloud.app/packing/). The [earlier offline report (.pbix)](https://github.com/wyg2103/holiday-rush-packing-desk/releases/download/power-bi-snapshot-2026-12-11/Holiday-Rush-Packing-Desk.pbix) and [optional 1:20 film](https://youtu.be/w4rB4iX0DXU) cover the first two pages only. For the download, open Power BI Desktop on Windows and **skip Refresh**. | + |
+| Business Intelligence Visualization | [Download the three-page report (.pbix)](https://github.com/wyg2103/holiday-rush-packing-desk/releases/download/power-bi-priorities-2026-12-20/Holiday-Rush-Packing-Desk.pbix) for Power BI Desktop on Windows and **skip Refresh**. Find [Cocoa Ridge line 30](docs/bi-supplier.png), see why [plan 08](docs/bi-release.png) displaces 16 orders and compare priorities 03 and 07 in [Order protection](docs/bi-protection.png). [Compare in a browser](https://holiday-rush-packing-desk.developer.iris-cloud.app/packing/) or [import the SCO sample](power-bi/README.md) with the [read-only adapter](power-bi/serve_sco.py). [Verify ten plans and eight priorities](power-bi/verify_consistency.py). The [earlier 1:20 film](https://youtu.be/w4rB4iX0DXU) shows the original two-page report. | + |
 | Embedded Python | [Packing.API.Dispatch and Seed](Packing.API.cls) run [inventory queries](desk.py) and [order allocation](planning.py) inside IRIS. Compare [the stock plan](http://127.0.0.1:52773/packing/plan) with [the 50-unit preview](http://127.0.0.1:52773/packing/plan?scenario=bridge). | + |
 | Docker Container Usage | [Compose](compose.yaml) and [the installer](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/install.sh) start SCO and the gateway. Follow the clean-clone steps above, then [check the Shortbread Tin pick](http://127.0.0.1:52773/packing/#inventory). | + |
 | IPM Package Deployment | [Install and verify the interface summary](https://github.com/wyg2103/holiday-rush-packing-desk#ipm-installation-for-the-interface-summary) with `zpm "install holiday-rush-packing-desk 1.4.0"`. The [manifest](module.xml) packages the same [SCO query](src/cls/HolidayRush/Interfaces.cls) the dashboard uses. Run `bash verify-ipm.sh` from a clone to test the archive independently. | + |
@@ -349,4 +349,4 @@ The application and original QA scenarios are [MIT licensed](LICENSE). The [star
 | Complete the Survey | Submitted the [SCO participant questionnaire](https://forms.cloud.microsoft/r/AGuRKF5Jpn) on 12 December 2026 with the [Open Exchange entry](https://openexchange.intersystems.com/package/Holiday-Rush-Packing-Desk) as the project link. | + |
 | First Article on Developer Community | | |
 | Second Article on Developer Community | | |
-| Video | [Watch the packing walkthrough (4:30)](https://youtu.be/Jj5cEBJjWJU). Sam checks supplier receipts, shelf life and humidity, compares 190 and 191 ready orders, then flags a damaged carton. See the earlier Power BI report at 2:02, browser priorities at 2:26 and saved IRIS history from a separate local run at 4:11. Includes English captions and synthesized narration. | + |
+| Video | [Watch the packing walkthrough (4:30)](https://youtu.be/n92KvgAYaZk). Sam checks supplier receipts, shelf life and humidity, compares 190 and 191 ready orders, then flags a damaged carton. At 2:02, Power BI shows plan 07 followed by 08. At 2:26, Sam compares priorities in the browser. At 4:11, a separate local Docker run shows the history saved in IRIS. Includes English captions and synthesized narration. | + |

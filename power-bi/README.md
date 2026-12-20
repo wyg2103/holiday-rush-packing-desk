@@ -4,13 +4,15 @@
 
 The three-page project uses the 11 December 2026 snapshot for warehouse `LOC-WARE-001` in InterSystems Supply Chain Orchestrator (SCO). The ten preset plans include three stock baselines and seven inspection or receipt scenarios. The eight priorities on the third page all use the same receipt as plan 08.
 
-**Earlier two-page snapshot for Windows.** [Download the report (.pbix)](https://github.com/wyg2103/holiday-rush-packing-desk/releases/download/power-bi-snapshot-2026-12-11/Holiday-Rush-Packing-Desk.pbix), open it in Power BI Desktop and **skip Refresh**. The original attachment covers the first two decisions at default priority. Its order within a date and supplier chart filtering predate this project. Try the supplier filters and ten plans without starting SCO or signing in. For the new priority comparison use the source project below or the live browser demo.
+**Offline report for Windows.** [Download the three-page report (.pbix)](https://github.com/wyg2103/holiday-rush-packing-desk/releases/download/power-bi-priorities-2026-12-20/Holiday-Rush-Packing-Desk.pbix), open it in Power BI Desktop and **skip Refresh**. Try the supplier filter and ten plans, then compare priorities **03** and **07** on page 3. The file includes the sample data and works without sign-in or a running SCO instance.
 
 **Explore in a browser.** [Open Packing Desk](https://holiday-rush-packing-desk.developer.iris-cloud.app/packing/) without signing in. Use **Suppliers → Supplier calls** for the open Monday lines and **Dispatch → Release impact** for all ten plans. Each choice resets any priority overrides and compares against stock on that ship date. Choose **08**, open **Review 16 displaced orders** and try the selections below. You can also choose other combinations in the browser. The browser uses SCO's read-only endpoints and needs no Power BI installation.
 
 **Project previews** · [Supplier calls](../docs/bi-supplier.png) · [Release impact](../docs/bi-release.png) · [Order protection](../docs/bi-protection.png)
 
-[Earlier Power BI walkthrough (1:20)](https://youtu.be/w4rB4iX0DXU) covers the two-page report. The three previews above show the current project.
+The [packing walkthrough (4:30)](https://youtu.be/n92KvgAYaZk) shows plans **07** and **08** in Power BI at 2:02, then compares priorities in the browser at 2:26. Use page 3 of the report to repeat the comparison offline.
+
+The [earlier Power BI walkthrough (1:20)](https://youtu.be/w4rB4iX0DXU) shows the original two-page snapshot. Its supplier filters and order sequence differ from the current report.
 
 ## Open and refresh on your computer
 
