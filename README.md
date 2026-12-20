@@ -1,30 +1,29 @@
 # Holiday Rush Packing Desk
 
-**Decisions** · Review a plan, issue pick tickets from stock and hand off a damaged carton. The browser rehearsal resets on reload. A local Docker installation keeps the history in IRIS. See **From a plan to a pick ticket** below.
+**TL;DR** — On Monday, Sam can pack **117 of 140 orders**. The other 23 have **$1,974.58** outstanding. Call Cocoa Ridge about the overdue candy canes. If 50 packs arrive and pass inspection, all 140 orders fit. Until then, Sam can issue 117 pick tickets from stock and hand off exceptions in **Decisions**.
 
-**TL;DR** — Sam can pack **117 of 140 orders** on Monday. The other 23 are worth **$1,974.58**. Call Cocoa Ridge about its overdue candy canes. All 50 eligible packs clear the queue. In **Test short date**, one of those 50 expires on day 21, leaving one order waiting. The InterSystems Supply Chain Orchestrator (SCO) desk also shows who would have to wait if Sam protects an order.
+**[Try the live demo](https://holiday-rush-packing-desk.developer.iris-cloud.app/packing/)** · **[Watch the packing walkthrough (4:30)](https://youtu.be/Jj5cEBJjWJU)** · **[Install locally](https://github.com/wyg2103/holiday-rush-packing-desk#start-from-a-clean-clone)**
 
-**[Try the live demo](https://holiday-rush-packing-desk.developer.iris-cloud.app/packing/)** — No sign-in required. In **Dispatch**, select **+49**, then **+50**. The waiting queue drops from 23 orders to one, then to zero. Select **Stock** to return to the original plan.
+1. **Check the last pack.** In **Dispatch**, select **+49**, then **+50**. One order still waits at +49. The 50th pack clears the queue. Under **Set a quantity or inspect lots**, choose **Test short date**. One pack expires on day 21, so one order waits again.
+2. **Start with stock.** In **Release impact**, select **01 · 14 Dec · Stock only**. Choose **Review this plan in Decisions**. [Try the two-minute picking exercise](https://github.com/wyg2103/holiday-rush-packing-desk#from-a-plan-to-a-pick-ticket) to flag a damaged carton and acknowledge the handoff. A simulated receipt cannot start picking.
 
-**[Watch the shift handoff (1:31)](https://youtu.be/hUZ1NC7sn04)** — Would you protect one order if two earlier orders had to wait? Compare suppliers, test a receipt and download a handoff for the next shift.
-
-**[Watch Monday's packing plan (3:21)](https://youtu.be/9SJ_O3PwwfY)** — Follow the last order from the waiting queue to a shelf lot. Both recordings show SCO in use with English captions and synthesized narration.
-
-**Four screenshots** · [Supplier calls](docs/supplier-calls.png) · [Release impact](docs/release-impact.png) · [Order protection](docs/order-protection.png) · [Shift handoff](docs/shift-handoff.png)
+The live demo uses InterSystems Supply Chain Orchestrator (SCO) sample data without sign-in. Reloading clears the browser rehearsal. The local Docker installation saves decision history in IRIS. Neither mode reserves stock or ships orders.
 
 ![Dispatch plan showing the Monday stock shortfall and the receipt simulator](docs/dispatch.png)
 
-**Try it in your browser.** In **Suppliers**, compare Prairie Crunch with Cocoa Ridge. In **Dispatch → Release impact**, choose **08** for 23 December. Open **Review 16 displaced orders** and choose **Keep 33735183**. The ready count drops from 189 to 188. The browser uses SCO directly and needs no Power BI account or installation.
+**Who waits if Sam protects an order?** In **Suppliers**, compare Prairie Crunch with Cocoa Ridge. In **Dispatch → Release impact**, choose **08** for 23 December. Open **Review 16 displaced orders** and choose **Keep 33735183**. The ready count drops from 189 to 188. [Compare two other priorities](https://github.com/wyg2103/holiday-rush-packing-desk#one-more-order-or-more-value) to see why 190 ready orders can be worth $44.99 more than 191.
 
-**One more order or more value?** In the walkthrough below, compare 191 ready orders with a 190-order plan worth $44.99 more. Check which earlier commitments each choice would delay.
+**Four screenshots** · [Supplier calls](docs/supplier-calls.png) · [Release impact](docs/release-impact.png) · [Order protection](docs/order-protection.png) · [Shift handoff](docs/shift-handoff.png)
 
-**Power BI** · [Watch the walkthrough (1:20)](https://youtu.be/w4rB4iX0DXU) · [Download the offline report (.pbix)](https://github.com/wyg2103/holiday-rush-packing-desk/releases/download/power-bi-snapshot-2026-12-11/Holiday-Rush-Packing-Desk.pbix) · [Supplier preview](docs/bi-supplier.png) · [Release preview](docs/bi-release.png)
+**Optional Power BI report** · [Download the offline report (.pbix)](https://github.com/wyg2103/holiday-rush-packing-desk/releases/download/power-bi-snapshot-2026-12-11/Holiday-Rush-Packing-Desk.pbix) · [Supplier preview](docs/bi-supplier.png) · [Release preview](docs/bi-release.png)
 
-Open the report in Power BI Desktop on Windows and **skip Refresh**. Both pages include the 11 December 2026 sample. You can explore all ten plans without signing in or running SCO. To load data from SCO, follow the [project and refresh guide](power-bi/README.md).
+Open the file in Power BI Desktop on Windows and **skip Refresh**. Both pages include the 11 December 2026 sample. Explore all ten standard plans under default priority without signing in or running SCO. For a fresh import, follow the [project and refresh guide](power-bi/README.md). The browser offers the supplier filters and ten plans plus priority overrides without Power BI.
 
 ## Start from a clean clone
 
 Use Bash on Linux or in Ubuntu on WSL 2, with Git, curl, sha256sum, Python 3.10+, Docker Engine and the Docker Compose plugin with `--wait` support. Use a dedicated local demo environment. Outbound HTTPS is needed for the InterSystems images, the pinned GitHub inputs and [Open-Meteo](https://open-meteo.com/). No API key or Python package installation is required.
+
+**On Windows**, clone from an Ubuntu terminal with Linux Git in your WSL home directory. This keeps LF line endings for the installer and IPM scripts. A Windows checkout with CRLF can cause Bash to stop at `pipefail`.
 
 1. Clone the published project. Use the [same commands on GitHub](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/README.md#start-from-a-clean-clone) if you need a plain copy. Run the scripts from the project root.
 
@@ -33,7 +32,7 @@ Use Bash on Linux or in Ubuntu on WSL 2, with Git, curl, sha256sum, Python 3.10+
    cd holiday-rush-packing-desk
    ```
 
-2. Pick a new demo-only password of at least 12 characters. Keep this shell open for the verification commands. Leave port 52773 free or set `PACKING_PORT` to an unused port before installation and substitute it in the links below.
+2. Pick a new demo-only password of at least 12 characters. Keep this shell open for the verification commands. Links to `127.0.0.1` throughout this guide require a running local installation. Leave port 52773 free or set `PACKING_PORT` to an unused port before installation and substitute it in those links.
 
    ```bash
    export PACKING_USER=SuperUser
@@ -52,11 +51,13 @@ The [installer](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/i
 
 The inventory and receipt snapshot is **Friday, 11 December 2026**. The plan looks ahead to **Monday, 14 December**. It assumes no more shipments or receipts after the snapshot. Change the ship date to recheck demand and shelf life. Weather follows the actual observation clock.
 
+The **public demo** has a **Setup guide** link in the header. The supplier rates are saved SCO Business KPI results for the fixed snapshot. In **local Docker**, **SCO Analytics** opens the native dashboard and the supplier view reads the six KPIs directly. For a tour of the native dashboard, see the [optional earlier walkthrough (3:21)](https://youtu.be/9SJ_O3PwwfY).
+
 1. **Choose the first call.** Open **Dispatch**. The 140 orders due through Monday need 186 baskets. 117 complete orders can ship, covering 144 baskets. Expand **View 6 inbound lines & purchase orders**. Cocoa Ridge (`SUP-0003`) committed 440 units of Candy Canes (12 ct) for 9 December. The snapshot has no receipt. These 440 packs are line 30 of an 870-unit shipment. Demand is 120 and usable stock is 70. The **Suppliers** view explains why the lowest historical rate, Prairie Crunch at 55.8%, answers a different question. Only three of its 88 missed POs remain short.
 2. **Test a receipt.** Choose **+49**, then **+50**. At +49, only order `071ff5a0` for `CUST007` is waiting. It lacks one unit and has $129.97 outstanding. At +50, search for that ID in **Ready**. The order now gets three units from existing lot `94ea57b8`. Earlier orders took the simulated stock first because it expires sooner. Open **Set a quantity or inspect lots** and choose **Test short date**. The last unit expires on 4 January, exactly 21 days after shipping, so one order waits again. Confirm the physical receipt and QA decision before acting.
 3. **Trace a pick.** Switch to **Stock**, open a waiting order to see its missing components, then open a ready order for its basket recipe and assigned lots. Search by order ID or customer. A skipped order consumes nothing. The plan is read-only. It never reserves stock.
 4. **Check the shelf-life boundary.** In **Inventory**, choose Shortbread Tin (`PART006`). On 19 December, the next usable lot contains 250 units and expires on 10 January. Advance one day. The desk now selects 670 units expiring on 11 January. Expand any held product for its lot IDs. Inventory always uses physical stock.
-5. **Inspect the receiving doors.** Open **Humidity**. Check the source, UTC timestamp and stale warning. Follow an issue ID to its native SCO record. Check indoor humidity and inspect unsealed packages before deciding whether to isolate goods. A weather reading alone cannot establish damage.
+5. **Inspect the receiving doors.** Open **Humidity**. Check the source, UTC timestamp and stale warning. Follow an issue ID to a summary in the public demo or the native SCO record in the local installation. Check indoor humidity and inspect unsealed packages before deciding whether to isolate goods. A weather reading alone cannot establish damage.
 
 | Monday case | QA hold | Too short | Extra eligible units | Ready orders | Waiting |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -71,28 +72,30 @@ The [13 original inspection rows](receiving-scenarios.csv) describe five alterna
 
 ## From a plan to a pick ticket
 
-**Two minutes in Decisions.** In **Dispatch → Release impact**, select **01** (Monday, stock only). Choose **Review this plan in Decisions → New decision**, enter `Check Monday's first wave` and **Submit for review**. Each action below needs a short note.
+**Two minutes in Decisions.** In **Dispatch → Release impact**, select **01** (Monday, stock only). Choose **Review this plan in Decisions → New decision**, enter `Check Monday's first wave` and **Submit for review**. Use a single line of 1–240 printable ASCII characters for the reason and each action note. Use straight quotes when entering the examples.
 
 1. **Approve plan** with `Stock list checked`. Choose **Recheck & start picking** with `Begin the first wave`. There are 117 tickets, one per ready order. Each lists the customer, components, quantities, lots and expiry dates.
 2. On the first ticket, select **Exception · explain in the note**, enter `Damaged carton` and **Record result**. On the next open ticket, record **Completed as planned** with `Labels checked`. Expect 1 completed, 1 exception and 115 open. The order IDs and notes remain in **Activity**.
 3. **Leave handoff** with `Recheck the damaged carton`. Filter the queue by **Unclaimed handoffs**, open the record and **Acknowledge handoff** with `Taking the next shift`. Acknowledgment records receipt of the handoff. It leaves the exception visible under **With exceptions**.
-4. **Try a promise Sam cannot make yet.** In **Dispatch**, select plan **08**, open **Review 16 displaced orders** and prioritize only `3760cbee`. Submit and approve the 190-order plan worth $14,332.17. Its status is **conditional**. There is no start button. The 440 packs are hypothetical. Confirm the physical receipt and QA in the source system, then review a fresh stock-only plan.
+4. **Try a promise Sam cannot make yet.** In **Dispatch**, select plan **08**, open **Review 16 displaced orders** and prioritize only `3760cbee`. Submit and approve the 190-order plan worth $14,332.17. At 3:07 in the video, Sam tries the seven-order selection instead (191 ready). Both plans are **conditional**. Neither offers a start button because the 440 packs are hypothetical. Confirm the physical receipt and QA in the source system, then review a fresh stock-only plan.
 
 **Browser rehearsal.** The public demo keeps the exercise in this tab. **Reset rehearsal** or reload to discard it. It cannot read or write the local decision log. It uses the selected sample plan without contacting an approval service.
 
 ![Browser rehearsal with one exception, one completed ticket and a handoff awaiting acknowledgment](docs/decision-rehearsal.png)
 
-**Local Docker installation.** Only the authenticated demo `SuperUser` can read and write the decision log. The same account submits and approves for this exercise. Each revision records the account, UTC time, action and note in IRIS. **Refresh decisions** or reopen the page to see earlier records in the same database. Use sample notes only. Recreating the database discards its history.
+**Local Docker installation.** Only the authenticated demo `SuperUser` can read and write the decision log. The same account submits and approves for this exercise. Each revision records the account, UTC time, action and note in IRIS. Use sample notes only. Recreating the database discards its history.
+
+**Resume a local shift.** After the two ticket results above, 115 tickets remain open even after a restart. In **Decisions**, choose **Refresh decisions**, filter **Decision queue** by **Picking in progress** and open the active record. Continue those tickets before starting another run. The conditional plan in step 4 creates no tickets.
 
 **Local API.** Read `GET /packing/decisions` for the queue and `GET /packing/decisions/{id}` for tickets and activity. The UI sends `POST /packing/decisions` with `X-Packing-Action: decision`. Submissions carry the `planToken` from `/packing/plan` and a request ID. Later actions carry the current revision. The public service blocks these routes.
 
 **Execution boundary.** A ticket records picking instructions and an operator-reported outcome. It never reserves inventory, posts a receipt, ships an order or updates an external warehouse system. A run closes when every ticket has a result, including exceptions. Only one run may be active. The fixed sample can be replayed after closure. It is not a production stock ledger.
 
-The local server rebuilds the plan on submission, approval, start and outcome entry. A change in balances, lots or the allocation stops further picking against that review. Review the affected tickets before submitting a replacement. A version check rejects competing edits and an exact submission retry returns the existing record. See [decision rules](decisions.py). The end-to-end workflow runs the write checks in `verify-decisions.py` only on a disposable database with test fixtures enabled.
+The local server rebuilds the plan on submission, approval, start and outcome entry. A change in balances, lots or the allocation stops further picking against that review. Review the affected tickets before submitting a replacement. A version check rejects competing edits and an exact submission retry returns the existing record. See the [decision rules](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/decisions.py). The end-to-end workflow runs the write checks in [`verify-decisions.py`](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/verify-decisions.py) only on a disposable database with test fixtures enabled.
 
 ## Hand over a shift
 
-Follow the same receipt from the supplier call to the next shift. This exercise uses contest data. It never contacts a supplier, reserves stock, posts a receipt or authorizes shipment.
+**[Optional walkthrough of the supplier call and export (1:31)](https://youtu.be/hUZ1NC7sn04)** · Follow a receipt from the buyer's call to a downloadable checklist. This earlier recording shows the original navigation with English captions and synthesized narration. **Dispatch → Shift handoff** prepares this checklist. **Decisions → Leave handoff** attaches a note to a decision for the next shift to acknowledge. Neither workflow contacts a supplier or authorizes shipment.
 
 ### 1. Who should the buyer call?
 
@@ -178,7 +181,7 @@ With the same 440 packs on 23 December, Sam can get **191 orders** ready by prot
 
 ## How the numbers are built
 
-**Supplier history.** [prepare.py](prepare.py) joins purchase lines to shipment lines and headers. A due PO gets 100 only if every ordered line arrived in full by the buyer’s requested delivery date. Partial receipts accumulate by line. A surplus on one line cannot cover another. Each PO contributes once to its supplier’s average. A second measure compares each distinct shipment with its own committed date. Both measures count overdue, unreceived deliveries as misses.
+**Supplier history.** [The import script](prepare.py) joins purchase lines to shipment lines and headers. A due PO gets 100 only if every ordered line arrived in full by the buyer’s requested delivery date. Partial receipts accumulate by line. A surplus on one line cannot cover another. Each PO contributes once to its supplier’s average. A second measure compares each distinct shipment with its own committed date. Both measures count overdue, unreceived deliveries as misses.
 
 | Supplier | Full POs on time / due | Split receipts¹ | POs still short | Shipments on promise / due |
 | --- | ---: | ---: | ---: | ---: |
@@ -196,7 +199,7 @@ With the same 440 packs on 23 December, Sam can get **191 orders** ready by prot
 
 **Value.** Each active sales line provides its full USD value. Divide by ordered quantity in whole cents and multiply by the unshipped quantity. Monday’s $9,233.14 balance splits into $7,258.56 ready and $1,974.58 waiting. This measures outstanding order value. Actual revenue and loss depend on fulfillment. A preview compares each order with the same physical snapshot, including orders displaced by earlier commitments.
 
-**Inventory.** [The REST implementation](desk.py) reads `SC_Data.ProductInventory` at `LOC-WARE-001`, subtracts reservations, and orders positive balances by expiration timestamp and inventory ID. The first valid expiry is ship day + 22 calendar days. The starter has one identifier per lot, used as both the inventory key and the lot number. A row without a lot label cannot block a later labeled pick. If none of the date-qualified rows has a label, the API returns the first record with `lot: null` for inspection. The desk lists affected inventory IDs under **Inventory** and excludes them from picks. On Monday, 54 eligible lots contain 49,666 units. Hold 55 short-dated lots (65,426 units) and 10 expired lots (7,691 units). The 59.5% hold share includes both categories. The six supplier KPIs, live humidity peak, Monday readiness and Monday short-dated units are defined in [install-kpis.py](install-kpis.py). The [native dashboard](Packing.Dashboard.cls) shows the fixed Monday stock plan, Friday receipt history and humidity peaks by source.
+**Inventory.** [The REST implementation](desk.py) reads `SC_Data.ProductInventory` at `LOC-WARE-001`, subtracts reservations, and orders positive balances by expiration timestamp and inventory ID. The first valid expiry is ship day + 22 calendar days. The starter has one identifier per lot, used as both the inventory key and the lot number. A row without a lot label cannot block a later labeled pick. If none of the date-qualified rows has a label, the API returns the first record with `lot: null` for inspection. The desk lists affected inventory IDs under **Inventory** and excludes them from picks. On Monday, 54 eligible lots contain 49,666 units. Hold 55 short-dated lots (65,426 units) and 10 expired lots (7,691 units). The 59.5% hold share includes both categories. The six supplier KPIs, live humidity peak, Monday readiness and Monday short-dated units are defined in [the KPI setup script](install-kpis.py). The [native dashboard](Packing.Dashboard.cls) shows the fixed Monday stock plan, Friday receipt history and humidity peaks by source.
 
 **Humidity.** [Packing.WeatherService](Packing.WeatherService.cls) contacts Open-Meteo every 15 minutes using the starter warehouse coordinates. [Packing.WeatherOperation](Packing.WeatherOperation.cls) stores observations and links high readings (≥75% RH) to native warehouse issues. A high reading reuses the preceding open incident when the immediately preceding observation was also high and exactly 15 minutes earlier. This works for delayed arrivals too. Existing issue links are preserved. A low reading, a gap or an operator closure breaks that chain. Reposting the same source and minute with the same RH preserves the original link and status. A conflicting value is rejected. Readings at least 30 minutes old are marked stale. The browser refreshes the weather and unresolved live issues every minute while visible. Recent activity shows the latest ten issues by creation time and UID. The open queue independently pages through unresolved live issues, oldest observation first. Replay never replaces a live reading. Refreshing rechecks all the open pages you have loaded.
 
@@ -334,4 +337,4 @@ The application and original QA scenarios are [MIT licensed](LICENSE). The [star
 | Complete the Survey | Submitted the [SCO participant questionnaire](https://forms.cloud.microsoft/r/AGuRKF5Jpn) on 12 December 2026 with the [Open Exchange entry](https://openexchange.intersystems.com/package/Holiday-Rush-Packing-Desk) as the project link. | + |
 | First Article on Developer Community | | |
 | Second Article on Developer Community | | |
-| Video | [Monday's packing plan (3:21)](https://youtu.be/9SJ_O3PwwfY) shows Sam checking supplier receipts, lot expiry and humidity before deciding which orders to pack. [Shift handoff (1:31)](https://youtu.be/hUZ1NC7sn04) follows one protected order through the browser reports to the next shift. | + |
+| Video | [Watch the packing walkthrough (4:30)](https://youtu.be/Jj5cEBJjWJU). Sam checks supplier receipts, shelf life and humidity, compares 190 and 191 ready orders, then flags a damaged carton. See Power BI at 2:02 and the saved IRIS history from a separate local run at 4:11. Includes English captions and synthesized narration. | + |

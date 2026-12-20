@@ -2,15 +2,17 @@
 
 **Which supplier should Sam call first?** Prairie Crunch has the lowest on-time PO rate, but Cocoa Ridge has the overdue line that could clear Monday’s 50-pack gap. Filter the inbound lines on page 1. On page 2, compare ten plans and find the orders that depend on the next pack passing inspection.
 
-This optional report uses the Packing Desk demo from this checkout. It reads the 11 December 2026 snapshot for warehouse `LOC-WARE-001` in InterSystems Supply Chain Orchestrator (SCO). The SCO dashboard works without Power BI.
+The two pages use the 11 December 2026 snapshot for warehouse `LOC-WARE-001` in InterSystems Supply Chain Orchestrator (SCO).
 
-**Preview the two report pages** · [Cocoa Ridge and its overdue shipment](../docs/bi-supplier.png) · [The 23 December release decision](../docs/bi-release.png). Both views use the fixed contest sample.
+**Explore offline on Windows.** [Download the report (.pbix)](https://github.com/wyg2103/holiday-rush-packing-desk/releases/download/power-bi-snapshot-2026-12-11/Holiday-Rush-Packing-Desk.pbix), open it in Power BI Desktop and **skip Refresh**. Both pages already contain data. Try the supplier filters and ten plans without starting SCO or signing in. The refresh steps below are for the source project.
+
+**Explore in a browser.** [Open Packing Desk](https://holiday-rush-packing-desk.developer.iris-cloud.app/packing/) without signing in. Use **Suppliers → Supplier calls** for the open Monday lines and **Dispatch → Release impact** for all ten plans. Each choice resets any priority overrides and compares against stock on that ship date. The browser uses SCO's read-only endpoints and needs no Power BI installation.
+
+**Optional walkthrough (1:20)** · [Watch the Power BI demo](https://youtu.be/w4rB4iX0DXU) · [Preview supplier calls](../docs/bi-supplier.png) · [Preview release impact](../docs/bi-release.png)
 
 ## Open and refresh on your computer
 
-**Using a browser?** The SCO dashboard in this checkout also supports the two decisions. Open **Suppliers → Supplier calls** to select a supplier and check its open Monday lines. Open **Dispatch → Release impact** for the ten numbered choices below. Each choice recalculates the selected ship date, resets priority overrides and compares the result with stock on that day. Use **Back to waiting** to find displaced orders and **Shift handoff** to record follow-up actions. Custom quantities and protected orders outside the ten plans are labelled separately.
-
-The browser uses SCO's read-only endpoints. It does not load a Power BI file. The interactive Desktop project and the steps below are for Windows.
+Use the Windows Desktop project (`.pbip`) if you want to import the sample directly from your SCO installation.
 
 1. **Start SCO.** Follow [Start from a clean clone](../README.md#start-from-a-clean-clone) in this checkout. Use the default port `52773` and the original sample. For this walkthrough, run SCO in Ubuntu on WSL 2 and [Power BI Desktop](https://learn.microsoft.com/en-us/power-bi/fundamentals/desktop-get-the-desktop) on the same Windows computer. Leave the demo running.
 2. **Start the read-only adapter.** In the installed repository root, run the following command in Bash. It uses Python 3.10+ and the standard library.
@@ -20,9 +22,9 @@ The browser uses SCO's read-only endpoints. It does not load a Power BI file. Th
    ```
 
    Press Enter for `SuperUser` if you used the default demo user. Type the demo password at the hidden prompt. Expect **6 suppliers, 6 inbound lines, 10 scenarios and 1,948 movements**. Leave this terminal open.
-3. **Open the project.** Copy just the `power-bi` folder to a short, writable Windows path such as `C:\DeskBI`. Keep [Packing.pbip](Packing.pbip), `Packing.Report` and `Packing.SemanticModel` together. Open `C:\DeskBI\Packing.pbip` in Desktop. You can also open it in place from a short Windows checkout. The project contains definitions only.
+3. **Open the project.** Copy just the `power-bi` folder to a short, writable Windows path such as `C:\DeskBI`. Keep [Packing.pbip](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/power-bi/Packing.pbip), `Packing.Report` and `Packing.SemanticModel` together. Open the copied project file in Desktop. You can also open it in place from a short Windows checkout. The project contains definitions only.
 4. **Choose Home → Refresh.** If prompted for web access, select **Anonymous** for `http://127.0.0.1:52873/` and choose **Connect**. Keep the SCO password out of Power Query. Wait for all four tables before reading the cards. Desktop retains the last import until the next refresh. You can dismiss optional Microsoft sign-in prompts for this local walkthrough.
-5. **Check the data.** While the adapter is running, open a second Bash terminal in the same installed repository root and run the [independent checks](verify_report.py).
+5. **Check the data.** While the adapter is running, open a second Bash terminal in the same installed repository root and run the [independent checks](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/power-bi/verify_report.py).
 
    ```bash
    python3 -B power-bi/verify_report.py
@@ -75,9 +77,11 @@ Select one plan at a time. Scroll the order table horizontally if the Plan colum
 
 Compare [the same decision in Packing Desk](../docs/trade-offs.png). The queue explains why order `33735183` moved back to waiting. The $4,209.20 increase measures the change in ready order value before dispatch.
 
+**Why might the browser show a different count?** Power BI uses default priority for all ten plans. In Packing Desk, select **08** and **Back to waiting** to see the same 189 ready and 16 displaced. Protecting `33735183` brings that order back but displaces two others, leaving 188 ready. [Compare two more priority choices](../README.md#one-more-order-or-more-value) for 190 or 191 ready. Reselect **08** to return to 189. Use **Shift handoff** to export a supplier follow-up. The 440 packs are hypothetical, so even an approved plan 08 cannot start picking. For the [pick ticket exercise](../README.md#from-a-plan-to-a-pick-ticket), switch to stock plan **01**.
+
 ## Data path and checks
 
-Power Query uses the Web connector in Import mode. [serve_sco.py](serve_sco.py) reads a fixed set of GET routes in SCO, validates totals, and returns only the four report tables. The local adapter accepts requests only on IPv4 loopback port 52873. It refuses unrelated paths, browser origins and unexpected hosts. Anyone able to run local programs on this machine could read the sample while the adapter is running. Use isolated contest data only.
+Power Query uses the Web connector in Import mode. [serve_sco.py](https://github.com/wyg2103/holiday-rush-packing-desk/blob/main/power-bi/serve_sco.py) reads a fixed set of GET routes in SCO, validates totals, and returns only the four report tables. The local adapter accepts requests only on IPv4 loopback port 52873. It refuses unrelated paths, browser origins and unexpected hosts. Anyone able to run local programs on this machine could read the sample while the adapter is running. Use isolated contest data only.
 
 | Table | One row per | Keys and calculations |
 | --- | --- | --- |
@@ -88,4 +92,4 @@ Power Query uses the Web connector in Import mode. [serve_sco.py](serve_sco.py) 
 
 The verifier uses the application's read-only CSV helpers in [verify-plan.py](../verify-plan.py), SQLite in memory and a separate allocation calculation. It checks all 1,948 order and scenario combinations, the supplier and inbound totals, sale amounts, shelf-life outcomes and the adapter's HTTP boundaries. It exercises the data path only. The supplier and plan selections above test the Power BI visuals.
 
-The [official sample](https://github.com/isc-chlangle/sc-developer-contest-setup) and [inspection scenarios](../receiving-scenarios.csv) supply the inputs. Share only the project definitions and scripts. Keep Desktop caches, local settings and data exports private.
+The [official sample](https://github.com/isc-chlangle/sc-developer-contest-setup) and [inspection scenarios](../receiving-scenarios.csv) supply the inputs. The linked offline report contains only contest data. When sharing a refreshed project, keep Desktop caches, local settings and local data exports private.
