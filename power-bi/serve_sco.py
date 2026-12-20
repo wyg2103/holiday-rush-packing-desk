@@ -12,6 +12,7 @@ HOST = "127.0.0.1"
 SCO_PORT = 52773
 REPORT_PORT = 52873
 MONDAY = "2026-12-14"
+REVIEW_DAY = "2026-12-23"
 COOKIE_LINE = "line:b78908ef-5515-4f50-949d-a0eedda86a21-10:460"
 CHOICES = (
     ("01   14 Dec   Stock only", MONDAY, "stock"),
@@ -20,10 +21,21 @@ CHOICES = (
     ("04   14 Dec   Release 50", MONDAY, "bridge"),
     ("05   14 Dec   50, one short dated", MONDAY, "short"),
     ("06   14 Dec   Release 440", MONDAY, "full"),
-    ("07   23 Dec   Stock only", "2026-12-23", "stock"),
-    ("08   23 Dec   Release 440", "2026-12-23", "full"),
+    ("07   23 Dec   Stock only", REVIEW_DAY, "stock"),
+    ("08   23 Dec   Release 440", REVIEW_DAY, "full"),
     ("09   29 Dec   Stock only", "2026-12-29", "stock"),
     ("10   29 Dec   Release 460 cookies", "2026-12-29", COOKIE_LINE),
+)
+EIGHT = ("3760cbee", "d2896dd4", "753c3570", "86531c91", "43e61343", "c3c19dbb", "bb7cbb4d", "efede0e7")
+PRIORITIES = (
+    ("01   Default", ()),
+    ("02   Keep 33735183", ("33735183",)),
+    ("03   Keep 3760cbee", ("3760cbee",)),
+    ("04   Keep both", ("33735183", "3760cbee")),
+    ("05   Keep displaced", "displaced"),
+    ("06   Keep original", "ready"),
+    ("07   Keep seven", EIGHT[:7]),
+    ("08   Keep eight", EIGHT),
 )
 
 
@@ -52,6 +64,62 @@ def missing_text(missing, names):
     return ", ".join(f"{qty} x {names[item]}" for item, qty in sorted(missing.items()))
 
 
+def priority_tables(auth, stock, default):
+    """Compare the same receipt with different priorities, retaining the stock baseline too."""
+    normal = {r["order"]: r for r in default["orders"]}
+    original = {oid for oid, row in stock.items() if not row["missing"]}
+    usual = {oid for oid, row in normal.items() if not row["missing"]}
+    displaced = original - usual
+    keys = {oid[:8]: oid for oid in displaced}
+    require(len(keys) == len(displaced) == 16 and len(original) == 150, "Unexpected protection sample")
+    original_value = sum(stock[oid]["valueCents"] for oid in original)
+    priorities, effects = [], []
+    for label, selection in PRIORITIES:
+        if selection == "displaced":
+            chosen, query, description = displaced, selection, "All 16 displaced orders"
+        elif selection == "ready":
+            chosen, query, description = original, selection, "All 150 stock-ready orders"
+        else:
+            ids = [keys[prefix] for prefix in selection]
+            chosen, query = set(ids), ",".join(ids)
+            description = ", ".join(selection) or "No protected orders"
+        plan = read_api(auth, "plan", shipDate=REVIEW_DAY, scenario="full", protect=query) if query else default
+        require((plan["day"], plan["scenario"], plan["inventory"], plan["cases"]["full"]) ==
+                (REVIEW_DAY, "full", default["inventory"], default["cases"]["full"]), "Receipt or inventory changed")
+        orders = {r["order"]: r for r in plan["orders"]}
+        require(len(plan["orders"]) == len(normal) and orders.keys() == normal.keys() and
+                all((r["customer"], r["due"], r["valueCents"]) ==
+                    (normal[k]["customer"], normal[k]["due"], normal[k]["valueCents"]) for k, r in orders.items()),
+                "Order population or balances changed between priority previews")
+        ready = {oid for oid, r in orders.items() if not r["missing"]}
+        value = sum(orders[oid]["valueCents"] for oid in ready)
+        changes = plan["changes"]
+        require(chosen <= ready and (plan["ready"], plan["readyCents"]) == (len(ready), value) and
+                (changes["newlyReady"], changes["backToWaiting"], changes["netReadyCents"]) ==
+                (len(ready - original), len(original - ready), value - original_value), "Priority stock comparison")
+        # The browser displays changes in the original queue order, even after a priority override.
+        moved_out = [oid for oid in normal if oid in usual and oid not in ready]
+        moved_in = [oid for oid in normal if oid not in usual and oid in ready]
+        if query:
+            info = plan["protection"]
+            require(info["protectedOrders"] == [oid for oid in normal if oid in chosen] and
+                    info["displaced"] == [oid for oid in normal if oid in displaced] and
+                    (info["defaultReady"], info["defaultReadyCents"]) == (default["ready"], default["readyCents"]) and
+                    info["movedOut"] == moved_out and info["movedIn"] == moved_in, "Priority comparison mismatch")
+        priorities.append(dict(Choice=label, Protected=len(chosen), Ready=len(ready), ReadyCents=value,
+                               DeltaCents=value - default["readyCents"], VsStockCents=value - original_value,
+                               MovedIn=len(moved_in), MovedOut=len(moved_out), BackToWaiting=len(original - ready),
+                               Selection=description))
+        for rank, oid in enumerate(moved_out + moved_in, 1):
+            row = orders[oid]
+            waiting = bool(row["missing"])
+            reason = missing_text(row["missing"] if waiting else normal[oid]["missing"], default["products"])
+            effects.append(dict(Choice=label, Direction="Now waiting" if waiting else "Now ready", OrderKey=oid[:8],
+                                Customer=row["customer"], DueOn=row["due"], Reason=reason if waiting else "Covered: " + reason,
+                                ValueCents=row["valueCents"], QueueRank=rank))
+    return priorities, effects
+
+
 def snapshot(user, password):
     auth = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode("ascii")
     brief = read_api(auth, "brief", shipDate=MONDAY)
@@ -70,6 +138,7 @@ def snapshot(user, password):
                               Promised=promise["due"], Kept=promise["onTime"]))
     require(len(names) == 6, "Load the six-supplier contest sample")
     baselines = {}
+    default = None
     for choice, day, tag in CHOICES:
         plan = read_api(auth, "plan", shipDate=day, scenario=tag)
         require((plan["day"], plan["scenario"]) == (day, tag), "Unexpected scenario")
@@ -91,7 +160,7 @@ def snapshot(user, password):
                                     LoadUnits=x["shipmentUnits"], Overdue=int(overdue)))
         gained = lost = ready = net = value = blocked = 0
         seen = set()
-        for order in plan["orders"]:
+        for rank, order in enumerate(plan["orders"], 1):
             oid = order["order"]
             short = oid[:8]
             require(short not in seen and oid in before, "Order key missing or ambiguous")
@@ -116,7 +185,7 @@ def snapshot(user, password):
             detail = missing_text(gap, plan["products"]) if gap else (
                 "Covered: " + missing_text(old_gap, plan["products"]) if old_gap else "All parts assigned")
             movements.append(dict(Choice=choice, Action=action, OrderKey=short, Customer=order["customer"],
-                                  DueOn=order["due"], Details=detail, ValueCents=cents))
+                                  DueOn=order["due"], Details=detail, ValueCents=cents, QueueRank=rank))
         changes = plan["changes"] or dict(newlyReady=0, backToWaiting=0, netReadyCents=0)
         require((gained, lost, net) == (changes["newlyReady"], changes["backToWaiting"], changes["netReadyCents"]),
                 "Order movements do not match SCO")
@@ -128,9 +197,14 @@ def snapshot(user, password):
                               Demand=material["demand"], Available=material["available"], Gap=material["gap"],
                               Released=material["added"], Held=case.get("held", 0), ShortDated=case.get("short", 0),
                               Ready=ready, Waiting=len(seen) - ready, Gained=gained, Lost=lost, NetCents=net,
-                              WaitingCents=blocked))
+                              WaitingCents=blocked, ReadyCents=value - blocked))
+        if day == REVIEW_DAY and tag == "full":
+            default = plan
     require(len({(x["Shipment"], x["Line"]) for x in inbound}) == len(inbound), "Duplicate shipment line")
-    return dict(Suppliers=suppliers, Inbound=inbound, Scenarios=scenarios, Movements=movements)
+    require(default is not None, "Missing default receipt")
+    priorities, effects = priority_tables(auth, baselines[REVIEW_DAY], default)
+    return dict(Suppliers=suppliers, Inbound=inbound, Scenarios=scenarios, Movements=movements,
+                Priorities=priorities, Effects=effects)
 
 
 def handler(get_data):

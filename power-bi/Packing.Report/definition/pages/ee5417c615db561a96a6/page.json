@@ -1,0 +1,71 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/page/2.0.0/schema.json",
+  "name": "ee5417c615db561a96a6",
+  "displayName": "03  Order protection",
+  "displayOption": "FitToPage",
+  "width": 1360,
+  "height": 830,
+  "objects": {
+    "background": [
+      {
+        "properties": {
+          "color": {
+            "solid": {
+              "color": {
+                "expr": {
+                  "Literal": {
+                    "Value": "'#F1F6F6'"
+                  }
+                }
+              }
+            }
+          },
+          "transparency": {
+            "expr": {
+              "Literal": {
+                "Value": "0D"
+              }
+            }
+          }
+        }
+      }
+    ]
+  },
+  "visualInteractions": [
+    {
+      "source": "669feff472e57b226c68",
+      "target": "610828084d0a1046f4d2",
+      "type": "NoFilter"
+    },
+    {
+      "source": "669feff472e57b226c68",
+      "target": "dd450da12428deab417e",
+      "type": "NoFilter"
+    },
+    {
+      "source": "669feff472e57b226c68",
+      "target": "39a2b64732e22b148b69",
+      "type": "NoFilter"
+    },
+    {
+      "source": "669feff472e57b226c68",
+      "target": "355e723ad4907614baa1",
+      "type": "NoFilter"
+    },
+    {
+      "source": "669feff472e57b226c68",
+      "target": "51944f8511fcb8e023ef",
+      "type": "NoFilter"
+    },
+    {
+      "source": "669feff472e57b226c68",
+      "target": "8603dd796e1db8130aa0",
+      "type": "NoFilter"
+    },
+    {
+      "source": "669feff472e57b226c68",
+      "target": "859a07e351138e59f1bc",
+      "type": "NoFilter"
+    }
+  ]
+}

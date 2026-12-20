@@ -80,7 +80,7 @@
             "altText": {
               "expr": {
                 "Literal": {
-                  "Value": "'Net ready value'"
+                  "Value": "'Change vs. stock'"
                 }
               }
             }
@@ -100,7 +100,7 @@
             "text": {
               "expr": {
                 "Literal": {
-                  "Value": "'Net ready value'"
+                  "Value": "'Change vs. stock'"
                 }
               }
             },

@@ -30,5 +30,17 @@
         }
       }
     ]
-  }
+  },
+  "visualInteractions": [
+    {
+      "source": "cf2aedc3bf9950c29c7b",
+      "target": "85ad7d54857340a674b7",
+      "type": "NoFilter"
+    },
+    {
+      "source": "b7f2259fad1141faaf6c",
+      "target": "85ad7d54857340a674b7",
+      "type": "NoFilter"
+    }
+  ]
 }

@@ -80,7 +80,7 @@
             "altText": {
               "expr": {
                 "Literal": {
-                  "Value": "'Compare complete purchase orders with shipment promises. Select a supplier to filter the call list.'"
+                  "Value": "'Delivery history   /   all six suppliers'"
                 }
               }
             }
@@ -100,7 +100,7 @@
             "text": {
               "expr": {
                 "Literal": {
-                  "Value": "'Delivery history   /   by supplier'"
+                  "Value": "'Delivery history   /   all six suppliers'"
                 }
               }
             },
