@@ -1407,14 +1407,18 @@ function setDecisionSource(plan, selection='') {
   el('decisionNew').disabled = decisionBusy || !decisionReady;
 }
 
-function showDecisionQueue() {
+function matchesDecision(item) {
   const filter = el('decisionFilter').value;
+  if (filter === 'exceptions') return item.exceptions > 0;
+  if (filter === 'handoff') return !!item.handoff && !item.handoff.acknowledged;
+  return filter === 'all' || filter === item.status;
+}
+
+function showDecisionQueue() {
   const list = el('decisionList');
   list.replaceChildren();
   for (const item of decisionRows) {
-    if (filter === 'exceptions' ? !item.exceptions :
-        filter === 'handoff' ? !item.handoff || item.handoff.acknowledged :
-        filter !== 'all' && filter !== item.status) continue;
+    if (!matchesDecision(item)) continue;
     const button = node('button',item.id + ' · ' + item.status);
     button.type = 'button';
     button.dataset.id = item.id;
@@ -1444,8 +1448,13 @@ function renderRecord(record) {
   selectedDecision = record;
   el('decisionDetail').hidden = !record;
   el('decisionEmpty').hidden = !!record;
+  el('decisionNote').value = '';
   showDecisionQueue();
-  if (!record) return;
+  if (!record) {
+    text('decisionId','');
+    el('decisionActions').replaceChildren();
+    return;
+  }
   text('decisionId',record.id);
   text('decisionState',record.status);
   text('decisionVersion',record.version);
@@ -1486,7 +1495,6 @@ function renderRecord(record) {
     return button;
   }));
   el('decisionEdit').hidden = !record.actions.length;
-  el('decisionNote').value = '';
   el('decisionTasks').hidden = !record.tasks.length;
   if (record.tasks.length) {
     const tickets = [...open,...record.tasks.filter(t => t.status === 'exception'),...record.tasks.filter(t => t.status === 'done')];
@@ -1517,9 +1525,16 @@ async function refreshDecisions(id=selectedDecision?.id) {
   decisionLock(true);
   decisionError();
   try {
+    // Only the initial unfiltered view opens the latest record automatically.
+    const openLatest = !id && !decisionRows.length && el('decisionFilter').value === 'all';
     decisionRows = decisionRehearsal ? [...rehearsals.values()].reverse() : (await read('decisions')).items;
-    const chosen = decisionRows.find(row => row.id === id) || decisionRows[0];
-    renderRecord(!chosen ? null : decisionRehearsal ? chosen : await read('decisions/' + encodeURIComponent(chosen.id)));
+    const index = openLatest ? 0 : decisionRows.findIndex(row => row.id === id);
+    const row = decisionRows[index];
+    if (!row || !matchesDecision(row)) return renderRecord(null);
+    // A handoff may have changed between the list and detail requests.
+    if (!decisionRehearsal) decisionRows[index] = await read('decisions/' + encodeURIComponent(row.id));
+    const record = decisionRows[index];
+    renderRecord(matchesDecision(record) ? record : null);
   } catch (err) {
     decisionRows = [];
     renderRecord(null);
@@ -1583,7 +1598,10 @@ function applyDecision(record,action) {
   saveDecision(command);
 }
 
-el('decisionFilter').onchange = showDecisionQueue;
+el('decisionFilter').onchange = () => {
+  if (selectedDecision && !matchesDecision(selectedDecision)) renderRecord(null);
+  else showDecisionQueue();
+};
 el('taskOrder').onchange = renderTicket;
 el('decisionRefresh').onclick = () => refreshDecisions();
 el('decisionReset').onclick = () => {

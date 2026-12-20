@@ -472,6 +472,60 @@ def run():
                       f"el('decisionState').textContent === '{status}' && "
                       "el('decisionEvents').textContent.includes(" + json.dumps(note) + ")")
 
+            def check_decision_filters():
+                def cleared():
+                    check("!el('decisionRefresh').disabled && !el('decisionMessage').textContent && "
+                          "el('decisionDetail').hidden && !el('decisionEmpty').hidden && "
+                          "!el('decisionId').textContent && !el('decisionNote').value && "
+                          "!el('decisionActions').childElementCount && "
+                          "!el('decisionList').querySelector('[aria-current]')")
+
+                def open_record(uid):
+                    selector = f'#decisionList button[data-id="{uid}"]'
+                    click(selector)
+                    check(f"!el('decisionDetail').hidden && el('decisionId').textContent === '{uid}' && "
+                          f"document.querySelector('{selector}').getAttribute('aria-current') === 'true'")
+
+                create_decision('Check stock before the morning shift')
+                first = script("return el('decisionId').textContent")
+                act('handoff', 'Check stock with the next shift', 'pending')
+                create_decision('Review the next wave separately')
+                second = script("return el('decisionId').textContent")
+                assert first != second
+                script("el('decisionNote').value = 'Note for the second wave'")
+                choose('decisionFilter', 'pending')
+                check(f"el('decisionId').textContent === '{second}' && "
+                      "el('decisionNote').value === 'Note for the second wave'")
+                choose('decisionFilter', 'handoff')
+                check(f"el('decisionList').querySelector('button[data-id=\"{first}\"]') && "
+                      f"!el('decisionList').querySelector('button[data-id=\"{second}\"]')")
+                cleared()
+                click('#decisionRefresh')
+                cleared()
+                view('dispatch')
+                view('decisions')
+                cleared()
+                open_record(first)
+                act('approve', 'Approve the morning shift only', 'approved')
+                check(f"el('decisionId').textContent === '{first}' && el('decisionFilter').value === 'all'")
+                act('acknowledge', 'Morning shift received', 'approved')
+                size(390, 845)
+                choose('decisionFilter', 'handoff')
+                check("el('decisionList').textContent.includes('No matching decisions.')")
+                cleared()
+                click('#decisionRefresh')
+                cleared()
+                choose('decisionFilter', 'all')
+                cleared()
+                open_record(second)
+                check("el('decisionState').textContent === 'pending' && el('decisionVersion').textContent === '1'")
+                act('cancel', 'Withdraw the second wave', 'cancelled')
+                open_record(first)
+                check("el('decisionState').textContent === 'approved' && el('decisionHandoff').textContent.includes('Received')")
+                act('cancel', 'Finish the morning review', 'cancelled')
+                size(1440, 960)
+                print("Chrome verified decision selection, cleared actions, refresh, re-entry and approval target.")
+
             def receipt_review():
                 choose('reportPlan', '08')
                 check("el('ready').textContent === '189'")
@@ -507,12 +561,19 @@ def run():
                 choose('taskOutcome', 'exception')
                 act('report', 'Inspect a damaged carton', 'active')
                 check("el('decisionExceptions').textContent === '1' && el('decisionCompleted').textContent === '0'")
+                ticket = script("return el('taskOrder').value")
+                choose('decisionFilter', 'exceptions')
+                check("!el('decisionDetail').hidden && el('decisionList').querySelector('[aria-current]') && "
+                      "el('taskOrder').value === " + json.dumps(ticket))
                 choose('taskOutcome', 'done')
                 act('report', 'Second order checked', 'active')
                 check("el('decisionCompleted').textContent === '1'")
                 act('handoff', 'Review the damaged carton on the next shift', 'active')
                 script("el('decisionDetail').scrollIntoView()")
                 shot('decision-rehearsal')
+                click('#decisionReset')
+                check("el('decisionDetail').hidden && !el('decisionList').querySelector('button[data-id]')")
+                check_decision_filters()
                 click('#decisionReset')
                 check("el('decisionDetail').hidden && !el('decisionList').querySelector('button[data-id]') && "
                       "!performance.getEntriesByType('resource').some(e => e.name.includes('/packing/decisions'))")
@@ -532,6 +593,7 @@ def run():
             if fixtures:
                 view('dispatch')
                 receipt_review()
+                check_decision_filters()
                 view('humidity')
                 check("document.querySelectorAll('#issues .issue').length === 10 && el('issues').textContent.includes('PACK-RH-LIVE-20261208')")
                 check("el('weather').textContent.includes('65% outdoor RH · Open-Meteo') && el('weather').textContent.includes('Stale') && "
